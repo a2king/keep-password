@@ -84,6 +84,11 @@ public partial class DetailPanelView : UserControl
                 Dispatcher.UIThread.Post(() => _accountRows.FirstOrDefault(item => item.Key == FieldKeys.Username).Row?.BeginEdit());
             }
         };
+        AccountsSection.MoveRequested += (account, offset) =>
+        {
+            _source?.MoveAccount(account, offset);
+            Refresh();
+        };
         AccountsSection.RemoveRequested += account => RemoveAccountRequested?.Invoke(account);
         SpaceEditor.Toggled += name => _source?.ChooseSpace(name);
         TagsEditor.Toggled += name => _source?.ToggleTag(name);

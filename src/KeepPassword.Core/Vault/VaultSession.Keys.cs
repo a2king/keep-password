@@ -1,10 +1,42 @@
 using System.Security.Cryptography;
+using KeepPassword.Core.Autofill;
 using KeepPassword.Core.Import;
 
 namespace KeepPassword.Core.Vault;
 
 public sealed partial class VaultSession
 {
+    internal (byte[] Data, byte[] Key) CaptureObjectBackup()
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            return (VaultStore.ExportEncryptedBackupBytes(_path), CopyDataKey());
+        }
+    }
+
+    internal string ReplaceFromObjectBackup(byte[] backup, byte[] sourceKey)
+    {
+        var (_, entries, labels) = VaultStore.DecodeObjectBackup(backup, sourceKey);
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            var rollback = _path + $".before-restore-{Guid.NewGuid():N}.kpvault";
+            VaultStore.WriteProtectedFile(rollback, VaultStore.ExportEncryptedBackupBytes(_path), overwrite: false);
+
+            VaultStore.WriteFile(_path, Account, _kdf, _shortKey, _dataKey, entries, _recovery, labels,
+                _passwordWrap, _keyFileSaved, _formatVersion);
+            _entries.Clear();
+            _entries.AddRange(entries);
+            _labels.Spaces.Clear();
+            _labels.Spaces.AddRange(labels.Spaces);
+            _labels.Tags.Clear();
+            _labels.Tags.AddRange(labels.Tags);
+            AutofillIndexStore.Write(_path, AliveEntries(_entries).Select(entry => entry.Clone()).ToList());
+            return rollback;
+        }
+    }
+
     private VaultStore.CipherDto? _passwordWrap;
     private bool _keyFileSaved;
 

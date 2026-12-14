@@ -25,6 +25,7 @@ public partial class SettingsView : UserControl
     private VaultLocation? _location;
     private Action<bool>? _pauseWatcher;
     private CloudSyncCoordinator? _sync;
+    internal ObjectBackupCoordinator? BackupCoordinator { get; set; }
 
     // 初始为 true：XAML 加载时分段控件会自动选中第 0 项，此时不能当作用户选择（否则会误切到"浅色"）。
     private bool _syncingSegments = true;
@@ -98,7 +99,58 @@ public partial class SettingsView : UserControl
         UpdateEncryptionKeyStatus();
         RefreshUpdateUi();
         RefreshSyncUi();
+        RefreshObjectBackup();
         Scroller.Offset = default;
+    }
+
+    internal void RefreshObjectBackup()
+    {
+        var coordinator = BackupCoordinator;
+        var profile = coordinator?.Profile;
+        ObjectBackupConfigure.IsEnabled = coordinator is { Busy: false };
+        ObjectBackupNow.IsEnabled = coordinator is { Busy: false, Profile: not null };
+        var mode = profile is null ? "尚未配置。" : profile.Key is null ? "仅备份数据。" : "同时备份数据和密钥。";
+        var automatic = profile?.Automatic == true ? " 已开启自动备份。" : "";
+        var last = profile?.LastSuccess is { } date ? $" 最近成功于 {date.ToLocalTime():yyyy-MM-dd HH:mm:ss}。" : "";
+        ObjectBackupStatus.Text = $"{mode}{automatic}{last} {coordinator?.Status}".TrimEnd();
+    }
+
+    private async void OnConfigureObjectBackup(object? sender, RoutedEventArgs e)
+    {
+        if (_session is { IsUnlocked: true } session && BackupCoordinator is { Busy: false } coordinator)
+            await ObjectBackupWindow.ConfigureAsync(Host, session, coordinator);
+    }
+
+    private async void OnBackupToObjectStorage(object? sender, RoutedEventArgs e)
+    {
+        if (BackupCoordinator is { } coordinator)
+            await coordinator.BackupAsync();
+    }
+
+    private async void OnRestoreObjectBackup(object? sender, RoutedEventArgs e)
+    {
+        if (_session is not { IsUnlocked: true } current)
+            return;
+        var owner = Host;
+        var result = await ObjectBackupWindow.RestoreAsync(owner, new VaultStore(), null,
+            BackupCoordinator?.Profile?.Connection, _pauseWatcher, current);
+        if (result is null)
+            return;
+        if (result.RollbackPath is { } rollback)
+        {
+            if (_session == current && current.IsUnlocked)
+            {
+                VaultChanged?.Invoke(this, EventArgs.Empty);
+                RebuildLabels();
+                await Dialogs.AlertAsync(owner, "已恢复保险库", $"恢复前的本地加密备份保存在 {rollback}。");
+            }
+        }
+        else
+        {
+            using var restored = result.Session;
+            if (_session == current && current.IsUnlocked)
+                await Dialogs.AlertAsync(owner, "已恢复保险库", $"已恢复到 {restored.VaultPath}。");
+        }
     }
 
     private void OnAppUpdateChanged() => Dispatcher.UIThread.Post(RefreshUpdateUi);

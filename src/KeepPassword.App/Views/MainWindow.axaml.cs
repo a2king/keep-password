@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private VaultLocation? _location;
     private Action<bool>? _pauseWatcher;
     private CloudSyncCoordinator? _cloudSync;
+    private readonly ObjectBackupCoordinator _objectBackup = new();
     private bool _platformAutofill;
     private bool _scanning;
     private Control? _activePage;
@@ -51,6 +52,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SettingsRoot.BackupCoordinator = _objectBackup;
+        _objectBackup.Changed += SettingsRoot.RefreshObjectBackup;
         _detailTranslation.X = DetailHost.Width;
         DetailHost.RenderTransform = _detailTranslation;
         ModernDetail.SaveRequested += () => OnSave(this, new RoutedEventArgs());
@@ -90,6 +93,8 @@ public partial class MainWindow : Window
         UpdateSettingsBadge();
         Closed += (_, _) =>
         {
+            _objectBackup.Changed -= SettingsRoot.RefreshObjectBackup;
+            _objectBackup.Dispose();
             ThemeManager.ThemeChanged -= UpdateThemeButtonState;
             MotionPreferences.Changed -= UpdateMotionPreference;
             AppUpdateService.Changed -= OnAppUpdateChanged;
@@ -171,6 +176,7 @@ public partial class MainWindow : Window
 
     public void ShowUnlockScreen()
     {
+        _objectBackup.Detach();
         if (_store is null || _location is null)
         {
             return;
@@ -222,6 +228,7 @@ public partial class MainWindow : Window
     {
         var openCloudSync = UnlockRoot.TakeCloudSetupRequest();
         _session = session;
+        _objectBackup.Attach(session);
         ResetFilterExpansion();
         VaultRoot.DataContext = new MainViewModel(session, _platformAutofill);
         ObserveView(View);

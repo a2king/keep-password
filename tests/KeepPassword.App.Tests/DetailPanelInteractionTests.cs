@@ -4,6 +4,7 @@ using Avalonia.Data;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -116,6 +117,55 @@ public class DetailPanelInteractionTests
         Assert.All(fixture.Panel.GetVisualDescendants().OfType<SecretField>(), item => Assert.False(item.Revealed));
         Assert.Equal(0, fixture.Panel.Scroller.Offset.Y);
         Assert.False(fixture.Source.IsDirty);
+    }
+
+    [AvaloniaFact]
+    public void AccountMenu_MovesSelectedAccountAndSavesTheNewOrder()
+    {
+        using var fixture = new PanelFixture();
+        fixture.Show();
+        var controls = fixture.Panel.AccountsControl.GetVisualDescendants().ToArray();
+        var tabs = controls.OfType<SegmentedControl>().Single();
+        var menuButton = controls.OfType<Button>().Single(button => button.Name == "PART_Remove");
+        var menu = Assert.IsType<MenuFlyout>(menuButton.Flyout);
+        var left = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "左移一位"));
+        var right = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "右移一位"));
+        var selected = fixture.Source.Accounts[0];
+
+        menu.ShowAt(menuButton);
+        Assert.False(left.IsEnabled);
+        Assert.True(right.IsEnabled);
+        right.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        Assert.True(fixture.Source.IsDirty);
+        Assert.Same(selected, fixture.Source.Accounts[1]);
+        Assert.Equal(1, tabs.SelectedIndex);
+        Assert.Equal("admin-user", UsernameRow(fixture.Panel).Value);
+
+        menu.ShowAt(menuButton);
+        Assert.True(left.IsEnabled);
+        Assert.False(right.IsEnabled);
+        left.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        Assert.False(fixture.Source.IsDirty);
+        Assert.Same(selected, fixture.Source.Accounts[0]);
+        Assert.Equal(0, tabs.SelectedIndex);
+
+        menu.ShowAt(menuButton);
+        right.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        fixture.Source.Load(fixture.First.Id);
+        fixture.Panel.Refresh(resetState: true);
+        Assert.False(fixture.Source.IsDirty);
+        Assert.Equal("admin-user", fixture.Source.Accounts[0].UsernameField.Value);
+
+        menu.ShowAt(menuButton);
+        right.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        Assert.Null(fixture.Source.Save());
+        fixture.Source.Load(fixture.First.Id);
+        Assert.Equal(new[] { "readonly-user", "admin-user" },
+            fixture.Source.Accounts.Select(account => account.UsernameField.Value));
     }
 
     [AvaloniaFact]

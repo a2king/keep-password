@@ -41,7 +41,30 @@ public class DomainAndSearchTests
         Assert.Equal("GitHub", Assert.Single(EntrySearch.Query(entries, "ADA")).Name);
         Assert.Equal("GitHub", Assert.Single(EntrySearch.Query(entries, "笔记")).Name);
         Assert.Empty(EntrySearch.Query(entries, "unique-secret-xyz"));
+        Assert.Empty(EntrySearch.Query(entries, "unique secret xyz"));
         Assert.Single(EntrySearch.Query(entries, "  "));
+    }
+
+    [Theory]
+    [InlineData("fgs-server", "fgsserver")]
+    [InlineData("fgs-server", "fgs server")]
+    [InlineData("FGS,!| Server", "fgs-server")]
+    [InlineData("生产，数据库", "生产数据库")]
+    [InlineData("fgs-server", "-")]
+    public void Search_MatchesAcrossSeparators(string name, string query)
+    {
+        var entry = Entry(name, "");
+
+        Assert.Same(entry, Assert.Single(EntrySearch.Query([entry], query)));
+        Assert.True(EntrySearch.Matches(entry, query));
+    }
+
+    [Fact]
+    public void Search_WithOnlySymbolsRequiresALiteralMatch()
+    {
+        var entries = new[] { Entry("fgs-server", ""), Entry("fgs|server", "") };
+
+        Assert.Same(entries[1], Assert.Single(EntrySearch.Query(entries, "|")));
     }
 
     private static VaultEntry Entry(string name, string url) => new()

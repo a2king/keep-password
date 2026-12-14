@@ -26,6 +26,7 @@ public sealed class AccountSection : ContentControl
     private Grid? _tabStrip;
     private MenuFlyout? _menu;
     public event Action? AddRequested;
+    public event Action<AccountEditorView, int>? MoveRequested;
     public event Action<AccountEditorView>? RemoveRequested;
     public event Action<AccountEditorView>? AccountSelected;
 
@@ -52,10 +53,20 @@ public sealed class AccountSection : ContentControl
         if (e.NameScope.Find<Button>("PART_AddBelow") is { } below) below.Click += (_, _) => AddRequested?.Invoke();
         if (e.NameScope.Find<Button>("PART_Remove") is { } remove)
         {
+            var left = new MenuItem { Header = "左移一位" };
+            var right = new MenuItem { Header = "右移一位" };
+            left.Click += (_, _) => MoveSelected(-1);
+            right.Click += (_, _) => MoveSelected(1);
             var item = new MenuItem { Header = "删除当前账号…" };
             item.Click += (_, _) => { if (_selected is not null) RemoveRequested?.Invoke(_selected); };
             _menu?.Hide();
-            _menu = new MenuFlyout { Items = { item } };
+            _menu = new MenuFlyout { Items = { left, right, new Separator(), item } };
+            _menu.Opening += (_, _) =>
+            {
+                var index = _tabs?.SelectedIndex ?? -1;
+                left.IsEnabled = index > 0;
+                right.IsEnabled = index >= 0 && index < _items.Count - 1;
+            };
             remove.Flyout = _menu;
         }
         ApplyItems();
@@ -70,6 +81,14 @@ public sealed class AccountSection : ContentControl
     }
 
     public void CloseMenu() => _menu?.Hide();
+
+    private void MoveSelected(int offset)
+    {
+        if (_tabs?.SelectedItem is DetailAccountTab tab)
+        {
+            MoveRequested?.Invoke(tab.Account, offset);
+        }
+    }
 
     private void ApplyItems()
     {
