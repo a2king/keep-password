@@ -329,6 +329,19 @@
           </StackPanel>
         </Border>
 
+        <Border Classes="section">
+          <StackPanel Spacing="8">
+            <TextBlock Text="对象存储备份" Classes="h2" />
+            <TextBlock Text="将加密保险库备份到自己的 S3、OSS 或 COS 存储，可按历史版本恢复。" TextWrapping="Wrap" Classes="muted" />
+            <WrapPanel>
+              <Button x:Name="ObjectBackupConfigure" Classes="soft" Content="配置对象存储…" Margin="0,0,8,4" Click="OnConfigureObjectBackup" />
+              <Button x:Name="ObjectBackupNow" Classes="accent" Content="立即备份" Margin="0,0,8,4" Click="OnBackupToObjectStorage" />
+              <Button Classes="soft" Content="从对象存储恢复…" Margin="0,0,8,4" Click="OnRestoreObjectBackup" />
+            </WrapPanel>
+            <TextBlock x:Name="ObjectBackupStatus" Classes="muted" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+
         <!-- 加密备份 -->
         <Border Classes="section">
           <StackPanel>

@@ -40,6 +40,9 @@ public sealed class UnlockViewModel : ViewModelBase
         RefreshAccount();
     }
 
+    internal async Task<VaultSession?> RestoreObjectBackupAsync(Avalonia.Controls.Window owner) =>
+        (await Views.ObjectBackupWindow.RestoreAsync(owner, _store, _path))?.Session;
+
     public bool IsCreate
     {
         get => _isCreate;

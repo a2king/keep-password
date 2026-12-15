@@ -1,7 +1,11 @@
+using System.Text.RegularExpressions;
+
 namespace KeepPassword.Core.Vault;
 
 public static class EntrySearch
 {
+    private static readonly Regex Separators = new(@"[\s\p{P}\p{S}]+");
+
     private static readonly string[] SearchableFields =
     [
         FieldKeys.Host,
@@ -16,29 +20,41 @@ public static class EntrySearch
         FieldKeys.ClientId
     ];
 
-    public static IReadOnlyList<VaultEntry> Query(IEnumerable<VaultEntry> entries, string? query)
+    public static IReadOnlyList<VaultEntry> Query(IEnumerable<VaultEntry> entries, string? query) =>
+        entries.Where(CreateMatcher(query)).ToList();
+
+    public static bool Matches(VaultEntry entry, string needle) =>
+        Matches(entry, needle, Separators.Replace(needle, ""));
+
+    public static Func<VaultEntry, bool> CreateMatcher(string? query)
     {
         if (string.IsNullOrWhiteSpace(query))
         {
-            return entries.ToList();
+            return static _ => true;
         }
 
         var needle = query.Trim();
-        return entries.Where(entry => Matches(entry, needle)).ToList();
+        var normalizedNeedle = Separators.Replace(needle, "");
+        return entry => Matches(entry, needle, normalizedNeedle);
     }
 
-    public static bool Matches(VaultEntry entry, string needle) =>
-        Contains(entry.Name, needle)
-        || Contains(entry.Url, needle)
-        || entry.Accounts.Any(account => Contains(account.Username, needle) || Contains(account.Note, needle))
-        || Contains(entry.Note, needle)
-        || Contains(entry.Space, needle)
-        || entry.Tags.Any(tag => Contains(tag, needle))
-        || Contains(VaultItemKinds.DisplayName(entry.Kind), needle)
-        || SearchableFields.Any(key => Contains(entry.Field(key), needle))
-        || entry.CustomFields.Any(field => Contains(field.Name, needle) || (!field.Sensitive && Contains(field.Value, needle)))
-        || entry.Nodes.Any(node => Contains(node.Name, needle) || Contains(node.Role, needle) || Contains(node.Host, needle) || Contains(node.Service, needle));
+    private static bool Matches(VaultEntry entry, string needle, string normalizedNeedle)
+    {
+        bool Contains(string? value) =>
+            !string.IsNullOrEmpty(value) &&
+            (value.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+             (normalizedNeedle.Length > 0 &&
+              Separators.Replace(value, "").Contains(normalizedNeedle, StringComparison.OrdinalIgnoreCase)));
 
-    private static bool Contains(string? value, string needle) =>
-        !string.IsNullOrEmpty(value) && value.Contains(needle, StringComparison.OrdinalIgnoreCase);
+        return Contains(entry.Name)
+            || Contains(entry.Url)
+            || entry.Accounts.Any(account => Contains(account.Username) || Contains(account.Note))
+            || Contains(entry.Note)
+            || Contains(entry.Space)
+            || entry.Tags.Any(Contains)
+            || Contains(VaultItemKinds.DisplayName(entry.Kind))
+            || SearchableFields.Any(key => Contains(entry.Field(key)))
+            || entry.CustomFields.Any(field => Contains(field.Name) || (!field.Sensitive && Contains(field.Value)))
+            || entry.Nodes.Any(node => Contains(node.Name) || Contains(node.Role) || Contains(node.Host) || Contains(node.Service));
+    }
 }

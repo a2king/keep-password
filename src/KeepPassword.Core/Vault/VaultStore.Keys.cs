@@ -77,8 +77,8 @@ public sealed partial class VaultStore
         WriteEnvelope(path, envelope);
     }
 
-    private static void WriteEnvelope(string path, EnvelopeDto envelope) =>
-        WriteProtectedFile(path, JsonSerializer.SerializeToUtf8Bytes(envelope, EnvelopeOptions));
+    private static void WriteEnvelope(string path, EnvelopeDto envelope, bool overwrite = true) =>
+        WriteProtectedFile(path, JsonSerializer.SerializeToUtf8Bytes(envelope, EnvelopeOptions), overwrite);
 
     internal static void WriteProtectedFile(string path, byte[] bytes, bool overwrite = true)
     {
@@ -167,26 +167,61 @@ public sealed partial class VaultStore
         }
     }
 
-    internal static void ExportEncryptedBackup(string vaultPath, string destination)
+    internal static void ExportEncryptedBackup(string vaultPath, string destination) =>
+        WriteProtectedFile(destination, ExportEncryptedBackupBytes(vaultPath));
+
+    internal static byte[] ExportEncryptedBackupBytes(string vaultPath)
     {
         var source = ReadEnvelope(vaultPath);
         RequireIndependentKey(source);
         // A portable backup contains no password-wrapped data key or quick-unlock material.
         // Knowing a past master password alone cannot unlock an exported backup.
         var backupVersion = source.Version >= FormatVersion ? FormatVersion : IndependentKeyVersion;
-        WriteEnvelope(destination, new EnvelopeDto
+        return JsonSerializer.SerializeToUtf8Bytes(new EnvelopeDto
         {
             Version = backupVersion,
             Format = "keep-password-backup",
             Account = source.Account,
             Cipher = source.Cipher
-        });
+        }, EnvelopeOptions);
+    }
+
+    internal VaultSession RestoreObjectBackup(string path, string shortKey, byte[] backup, byte[] dataKey)
+    {
+        if (string.IsNullOrEmpty(shortKey))
+            throw new ArgumentException("请填写短密钥。", nameof(shortKey));
+        if (File.Exists(path))
+            throw new InvalidOperationException("目标位置已有保险库，请选择空目录。");
+
+        var (account, entries, labels) = DecodeObjectBackup(backup, dataKey);
+        return CreateLocalSession(path, shortKey, account, dataKey.ToArray(), entries, labels, true);
+    }
+
+    internal static (string Account, List<VaultEntry> Entries, VaultLabels Labels) DecodeObjectBackup(byte[] backup, byte[] dataKey)
+    {
+        try
+        {
+            var envelope = JsonSerializer.Deserialize<EnvelopeDto>(backup, EnvelopeOptions);
+            if (envelope is not { Format: "keep-password-backup" })
+                throw new InvalidDataException("加密备份文件格式不正确。");
+            ValidateBackupEnvelope(envelope);
+            var (entries, labels) = DecryptPayload(envelope.Account, dataKey, envelope.Cipher!, envelope.Version);
+            return (envelope.Account, entries, labels);
+        }
+        catch (CryptographicException)
+        {
+            throw new CredentialRejectedException("加密密钥不匹配，或备份文件已损坏。");
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException or ArgumentNullException)
+        {
+            throw new InvalidDataException("加密备份文件无法读取。", ex);
+        }
     }
 
     private static void ValidateBackupEnvelope(EnvelopeDto envelope)
     {
         if (envelope.Version is not (IndependentKeyVersion or FormatVersion)
-            || envelope.Account.Length > 256 || envelope.PasswordWrap is not null
+            || envelope.Account is null || envelope.Account.Length > 256 || envelope.PasswordWrap is not null
             || envelope.Kdf is not null || envelope.ShortKey is not null || envelope.Recovery is not null
             || envelope.Cipher is not { Algorithm: "aes-256-gcm" } cipher)
             throw new InvalidDataException("加密备份文件格式不正确。");

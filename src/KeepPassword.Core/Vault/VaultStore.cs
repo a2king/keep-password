@@ -77,16 +77,22 @@ public sealed partial class VaultStore
         _ = awaitCloudKey; // 只影响界面是否在创建时弹出保存窗口，见 UnlockView。
         // 先解析密钥：格式不对时什么都不写。
         var dataKey = !string.IsNullOrWhiteSpace(encryptionKey) ? VaultKeyFile.Parse(encryptionKey) : RandomNumberGenerator.GetBytes(Argon2Id.HashLength);
-        var kdf = new KdfMaterial(Profile, RandomNumberGenerator.GetBytes(Argon2Id.SaltLength));
-        var entries = new List<VaultEntry>();
+        return CreateLocalSession(path, shortKey, trimmed, dataKey, [], null, existingKey);
+    }
+
+    private VaultSession CreateLocalSession(string path, string shortKey, string account, byte[] dataKey,
+        List<VaultEntry> entries, VaultLabels? labels, bool keyFileSaved)
+    {
         byte[]? wrapKey = null;
         var handedOff = false;
         try
         {
+            var kdf = new KdfMaterial(Profile, RandomNumberGenerator.GetBytes(Argon2Id.SaltLength));
             var shortKeyMaterial = HashShortKey(shortKey, Profile);
             var (wrap, key) = CreateShortWrap(shortKey, Profile, dataKey);
             wrapKey = key;
-            WriteFile(path, trimmed, kdf, shortKeyMaterial, dataKey, entries, keyFileSaved: existingKey, formatVersion: FormatVersion);
+            WriteFile(path, account, kdf, shortKeyMaterial, dataKey, entries, labels: labels,
+                keyFileSaved: keyFileSaved, formatVersion: FormatVersion, overwrite: false);
             try
             {
                 WriteQuickUnlock(path, kdf.Salt, wrap);
@@ -99,8 +105,8 @@ public sealed partial class VaultStore
             }
 
             handedOff = true;
-            return new VaultSession(path, trimmed, kdf, shortKeyMaterial, dataKey, entries, null, null, wrap, wrapKey,
-                keyFileSaved: existingKey, formatVersion: FormatVersion);
+            return new VaultSession(path, account, kdf, shortKeyMaterial, dataKey, entries, null, labels, wrap, wrapKey,
+                keyFileSaved: keyFileSaved, formatVersion: FormatVersion);
         }
         finally
         {
@@ -477,7 +483,8 @@ public sealed partial class VaultStore
         VaultLabels? labels = null,
         CipherDto? passwordWrap = null,
         bool keyFileSaved = false,
-        int? formatVersion = null)
+        int? formatVersion = null,
+        bool overwrite = true)
     {
         var payload = new PayloadDto
         {
@@ -510,7 +517,7 @@ public sealed partial class VaultStore
                 }
             };
 
-            WriteEnvelope(path, envelope);
+            WriteEnvelope(path, envelope, overwrite);
         }
         finally
         {

@@ -274,6 +274,33 @@ public partial class UnlockView : UserControl
         _ = Motion.EnterAsync(UnlockForm, 4);
     }
 
+    private async void OnRestoreObjectBackup(object? sender, RoutedEventArgs e)
+    {
+        if (_animating || View is not { IsCreate: true, IsBusy: false } view ||
+            TopLevel.GetTopLevel(this) is not Window owner)
+            return;
+
+        _animating = true;
+        try
+        {
+            if (await view.RestoreObjectBackupAsync(owner) is not { } session)
+                return;
+            if (View == view)
+            {
+                ClearInputValues();
+                Unlocked?.Invoke(session);
+            }
+            else
+            {
+                session.Dispose();
+            }
+        }
+        finally
+        {
+            _animating = false;
+        }
+    }
+
     private bool _cloudSetupRequested;
 
     /// <summary>刚创建的保险库选了「从另一台设备同步」：主窗口取走这个标记后打开云同步设置。</summary>

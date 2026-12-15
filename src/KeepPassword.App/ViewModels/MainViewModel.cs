@@ -476,6 +476,16 @@ public sealed class MainViewModel : ViewModelBase
         Accounts.Remove(account);
     }
 
+    internal void MoveAccount(AccountEditorView account, int offset)
+    {
+        var index = Accounts.IndexOf(account);
+        var next = index + offset;
+        if (index >= 0 && next >= 0 && next < Accounts.Count)
+        {
+            Accounts.Move(index, next);
+        }
+    }
+
     private AccountEditorView CreateAccountView(VaultAccount account, bool canGenerate, bool animateOnShow = false)
     {
         var view = new AccountEditorView(account, canGenerate, NotifyDetailEdited) { AnimateOnShow = animateOnShow };
@@ -974,12 +984,12 @@ public sealed class MainViewModel : ViewModelBase
             OnPropertyChanged(nameof(KindFilters));
         }
 
-        var search = Search.Trim();
+        var matchesSearch = EntrySearch.CreateMatcher(Search);
         var selected = HasDetail ? _draft.Id : Guid.Empty;
         var entries = new List<EntryItemView>();
         foreach (var (entry, view) in _views)
         {
-            if (!MatchesSpace(entry) || !MatchesTag(entry) || !MatchesKind(entry) || (search.Length > 0 && !EntrySearch.Matches(entry, search)))
+            if (!MatchesSpace(entry) || !MatchesTag(entry) || !MatchesKind(entry) || !matchesSearch(entry))
             {
                 continue;
             }
