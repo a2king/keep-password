@@ -24,11 +24,19 @@ public sealed class AutofillRequest
 
     public string? ClientToken { get; init; }
 
+    public string? Browser { get; init; }
+
     public Guid? EntryId { get; init; }
 
     public Guid? AccountId { get; init; }
 
     public string? ShortKey { get; init; }
+
+    public string? Username { get; init; }
+
+    public string? Password { get; init; }
+
+    public string? Space { get; init; }
 }
 
 public sealed class AutofillCandidate
@@ -46,6 +54,10 @@ public sealed class AutofillCandidate
     public required string Domain { get; init; }
 
     public string KindName { get; init; } = "";
+
+    public string? Website { get; init; }
+
+    public string MatchMode { get; init; } = "";
 }
 
 public sealed class DetectedPasswordField

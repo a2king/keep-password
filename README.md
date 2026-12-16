@@ -1,6 +1,6 @@
 # Keep Password
 
-面向开发和运维的本地密码管理器：网站、服务器、数据库、SSH 密钥、API 凭据一处管理，数据不出本机。
+Keep Password 是一款本地密码管理器，支持管理日常登录和工作凭据。保险库默认存放在本机。
 
 [![Latest Release](https://img.shields.io/github/v/release/a2king/keep-password?label=Release)](https://github.com/a2king/keep-password/releases/latest)
 [![License](https://img.shields.io/github/license/a2king/keep-password)](https://github.com/a2king/keep-password/blob/main/LICENSE)
@@ -42,7 +42,7 @@
 ## 为什么选 Keep Password
 
 - **本地加密**：AES-256-GCM + Argon2id。可选云同步只上传密文和数据密钥编号（`.kpkey` 文件名里的那串，不能用来解密），不上传任何形式的数据密钥。换电脑时用 `.kpkey` 创建本机保险库，再用网站账号和邮箱验证码绑定即可。
-- **面向运维的条目类型**：登录之外还可管理服务器、数据库、SSH 密钥、API 凭据和集群节点。
+- **多种条目类型**：登录之外还可管理服务器、数据库、SSH 密钥、API 凭据和集群节点。
 - **自动填充需短密钥确认**：浏览器扩展与 Windows / macOS 程序快捷键填充前都要再确认短密钥，降低误填与误触风险。
 - **内置 TOTP**：支持 Base32 / otpauth://，Windows 可扫屏识别二维码。
 - **安全审计**：空密码、弱密码、跨站重复使用检测；可选 Have I Been Pwned k-匿名泄露检查。
@@ -77,6 +77,10 @@
 ---
 
 ## 功能一览
+
+- **快捷搜索**：Windows / macOS 按 `Ctrl+Alt+Space` 从其它程序唤出，也可在托盘菜单打开。在 Linux 上可在主窗口按同一快捷键。桌面端锁定后仍可搜索本次运行中已加载的条目；复制密码、验证码等敏感内容需要短密钥，并保持主窗口锁定。
+- **空间和标签**：可按项目、用途或自己的习惯整理条目。旧版环境值会并入普通标签，超出标签限制的原值仍可搜索和导出。
+- **连接信息**：可从快捷搜索复制 SSH / SFTP 命令和数据库连接串。MySQL 和 PostgreSQL 另有 JDBC URL。
 
 - **多类型条目**：登录、服务器、数据库、SSH 密钥、API 凭据、集群服务；一条记录可以有多个账号，支持自定义字段、收藏、空间分类和彩色标签。
 - **验证码（TOTP）**：手填密钥、粘贴 otpauth:// 链接，或在 Windows 上扫描屏幕二维码。

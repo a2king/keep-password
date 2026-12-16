@@ -49,6 +49,7 @@ public class LabelChipTests
         try
         {
             settings.Show(session, location, null);
+            settings.FindControl<TextBox>("SettingsSearchBox")!.Text = "空间";
             await Task.Delay(30); window.UpdateLayout();
             var list = settings.FindControl<WrapPanel>("SpaceList")!;
             var add = settings.FindControl<TextBox>("NewSpaceBox")!;

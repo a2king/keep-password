@@ -98,6 +98,8 @@ public sealed class VaultAccount
 
     public string Password { get; set; } = "";
 
+    public List<PreviousPassword> PasswordHistory { get; set; } = [];
+
     public string Note { get; set; } = "";
 
     public string? TotpSecret { get; set; }
@@ -115,12 +117,15 @@ public sealed class VaultAccount
         Id = Id,
         Username = Username,
         Password = Password,
+        PasswordHistory = PasswordHistory.ToList(),
         Note = Note,
         TotpSecret = TotpSecret,
         Auth = Auth,
         SshKeyId = SshKeyId
     };
 }
+
+public sealed record PreviousPassword(string Password, DateTimeOffset ReplacedAt);
 
 public sealed class VaultCustomField
 {

@@ -79,6 +79,26 @@ internal sealed class VaultLabels
         }
     }
 
+    internal static void MigrateLegacyEnvironment(VaultEntry entry, VaultLabels? labels = null)
+    {
+        if (entry.IsDeleted || !entry.Fields.TryGetValue(FieldKeys.Environment, out var value)) return;
+        var normalized = string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (normalized.Length > LabelName.MaxLength) return;
+        if (normalized.Length > 0)
+        {
+            if (labels is not null)
+            {
+                var existing = labels.Tags.FirstOrDefault(tag => LabelName.Comparer.Equals(tag, normalized));
+                if (existing is null && labels.Tags.Count >= MaxCount) return;
+                normalized = existing ?? AddTo(labels.Tags, normalized);
+            }
+
+            if (!entry.Tags.Contains(normalized, LabelName.Comparer)) entry.Tags.Add(normalized);
+        }
+
+        entry.Fields.Remove(FieldKeys.Environment);
+    }
+
     public static string AddTo(List<string> list, string? name)
     {
         var normalized = LabelName.Normalize(name);

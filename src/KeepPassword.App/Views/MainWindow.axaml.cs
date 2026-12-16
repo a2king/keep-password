@@ -246,6 +246,53 @@ public partial class MainWindow : Window
         }
     }
 
+    public event Action? QuickSearchRequested;
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || ShortcutPreferences.Capturing || ShortcutPreferences.FromKey(e) is not { } gesture)
+            return;
+
+        if (ShortcutPreferences.UsesWindowFallback(ShortcutAction.QuickSearch)
+            && gesture == ShortcutPreferences.Get(ShortcutAction.QuickSearch))
+        {
+            QuickSearchRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
+
+        if (View is not { } view || _activePage == SettingsPage) return;
+        if (gesture == ShortcutPreferences.Get(ShortcutAction.Find))
+        {
+            ShowPage(ItemsPage);
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+        }
+        else if (gesture == ShortcutPreferences.Get(ShortcutAction.NewItem))
+        {
+            ShowPage(ItemsPage);
+            NewItemButton.Flyout?.ShowAt(NewItemButton);
+        }
+        else if (gesture == ShortcutPreferences.Get(ShortcutAction.Save)
+                 && _activePage == ItemsPage && view.HasDetail && (view.IsDirty || view.IsNewItem))
+        {
+            OnSave(this, new RoutedEventArgs());
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    internal void RefreshShortcutHints() => View?.RefreshAutofillHint();
+
+    internal void RecordBrowserContact(string? browser) => SettingsRoot.RecordBrowserContact(browser);
+
+    internal void OpenShortcutPage(ShortcutAction action)
+    {
+        if (action == ShortcutAction.Generator) OnNavGenerator(this, new RoutedEventArgs());
+        else if (action == ShortcutAction.Totp) OnTotp(this, new RoutedEventArgs());
+    }
+
     public void PrepareClose() => AllowClose = true;
 
     private async void OnEntry(object? sender, RoutedEventArgs e)
@@ -862,6 +909,8 @@ public partial class MainWindow : Window
                 nav.Classes.Remove("active");
             }
         }
+
+        if (previous == SettingsPage && page != SettingsPage) SettingsRoot.LeavePage();
 
         if (page != TotpPage)
         {

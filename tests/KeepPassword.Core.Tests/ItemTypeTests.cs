@@ -327,6 +327,44 @@ public sealed class ItemTypeTests
     }
 
     [Fact]
+    public void ReopeningLegacyEntriesMovesEnvironmentToTagsWithoutDuplicatingOrRestoringRemovedTags()
+    {
+        var path = TestVault.NewPath();
+        using (var original = TestVault.CreateUnlocked(path))
+        {
+            var server = Server("10.20.30.40");
+            server.Tags = ["Production", "客户项目"];
+            server.SetField(FieldKeys.Environment, " production ");
+            original.Upsert(server);
+
+            var login = new VaultEntry
+            {
+                Name = "业务后台", Url = "https://example.test",
+                Accounts = [new VaultAccount { Username = "tester", Password = "test-password" }]
+            };
+            login.SetField(FieldKeys.Environment, "生产");
+            original.Upsert(login);
+            original.Save();
+        }
+
+        using (var migrated = TestVault.Store().Unlock(path, "correct horse"))
+        {
+            var server = migrated.Entries.Single(entry => entry.Kind == VaultItemKind.Server);
+            Assert.Equal(["Production", "客户项目"], server.Tags);
+            Assert.False(server.Fields.ContainsKey(FieldKeys.Environment));
+            var login = migrated.Entries.Single(entry => entry.Kind == VaultItemKind.Login);
+            Assert.Equal(["生产"], login.Tags);
+            Assert.Contains("生产", migrated.Tags);
+            login.Tags.Clear();
+            migrated.Upsert(login);
+            migrated.Save();
+        }
+
+        using var reopened = TestVault.Store().Unlock(path, "correct horse");
+        Assert.Empty(reopened.Entries.Single(entry => entry.Kind == VaultItemKind.Login).Tags);
+    }
+
+    [Fact]
     public void Search_MatchesTechnicalFields_ButNotSecrets()
     {
         var server = Server("10.20.30.40");
@@ -512,11 +550,12 @@ public sealed class ItemTypeTests
         Assert.Equal(["9669", "9669", ""], cluster.Nodes.Select(node => node.Port));
         Assert.Equal(1, clusterPlan.Invalid);
 
-        var apis = CsvImporter.ReadTable("name,url,api key,环境\npay,https://api.pay.com,key-1,生产\nempty,https://x.com,,\n");
+        var apis = CsvImporter.ReadTable("name,url,api key,环境,标签\npay,https://api.pay.com,key-1,生产,财务\nempty,https://x.com,,,\n");
         var apiPlan = CsvMapper.Build(apis, VaultItemKind.ApiCredential, CsvMapper.GuessAll(apis.Headers, VaultItemKind.ApiCredential), new HashSet<int>());
         var api = Assert.Single(apiPlan.Entries);
         Assert.Equal("key-1", api.Field(FieldKeys.ApiKey));
-        Assert.Equal("生产", api.Field(FieldKeys.Environment));
+        Assert.Equal(["财务", "生产"], api.Tags);
+        Assert.False(api.Fields.ContainsKey(FieldKeys.Environment));
 
         var logins = CsvImporter.ReadTable("url,username,password,PIN\nhttps://github.com/login,ada,pw,1234\n,,,5678\n");
         var loginPlan = CsvMapper.Build(logins, VaultItemKind.Login, CsvMapper.GuessAll(logins.Headers, VaultItemKind.Login), new HashSet<int>());

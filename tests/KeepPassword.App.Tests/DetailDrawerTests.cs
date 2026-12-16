@@ -17,6 +17,36 @@ namespace KeepPassword.App.Tests;
 public class DetailDrawerTests
 {
     [AvaloniaFact]
+    public async Task SwitchingFromUnsavedNewDatabase_PreservesDraftUntilDiscardIsConfirmed()
+    {
+        using var fixture = await DrawerFixture.CreateAsync();
+        var window = fixture.Window;
+        var menu = Assert.IsType<MenuFlyout>(window.FindControl<Button>("NewItemButton")!.Flyout);
+        var newDatabase = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "database"));
+        newDatabase.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await fixture.WaitUntilAsync(() => fixture.IsOpen && window.View?.IsNewItem == true);
+        var view = window.View!;
+        view.Name = "Unsaved database";
+        window.UpdateLayout();
+
+        fixture.ClickEntry(fixture.First.Id);
+        var dialog = Assert.Single(window.OwnedWindows);
+        dialog.Close();
+        await Task.Yield();
+        Assert.True(view.IsNewItem);
+        Assert.Equal("Unsaved database", view.Name);
+
+        fixture.ClickEntry(fixture.First.Id);
+        dialog = Assert.Single(window.OwnedWindows);
+        dialog.UpdateLayout();
+        dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "放弃修改"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await fixture.WaitUntilAsync(() => fixture.IsOpen && view.DetailId == fixture.First.Id);
+        Assert.False(view.IsNewItem);
+        Assert.Equal(fixture.First.Name, fixture.DisplayedTitle);
+    }
+
+    [AvaloniaFact]
     public async Task EntryAndCloseButtons_SlideFixedWidthDrawerInBothDirections()
     {
         using var fixture = await DrawerFixture.CreateAsync();

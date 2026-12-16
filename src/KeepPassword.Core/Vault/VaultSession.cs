@@ -530,6 +530,35 @@ public sealed partial class VaultSession : IDisposable
         }
     }
 
+    internal void SaveBrowserLogin(VaultEntry entry)
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            var index = _entries.FindIndex(item => item.Id == entry.Id);
+            var before = index < 0 ? null : _entries[index];
+            var spaces = _labels.Spaces.ToArray();
+            var tags = _labels.Tags.ToArray();
+            Upsert(entry);
+            try
+            {
+                WriteCurrentFile();
+            }
+            catch
+            {
+                if (before is null) _entries.RemoveAt(_entries.Count - 1);
+                else _entries[index] = before;
+                _labels.Spaces.Clear();
+                _labels.Spaces.AddRange(spaces);
+                _labels.Tags.Clear();
+                _labels.Tags.AddRange(tags);
+                throw;
+            }
+
+            AutofillIndexStore.Write(_path, AliveEntries(_entries));
+        }
+    }
+
     public void Save()
     {
         lock (_gate)

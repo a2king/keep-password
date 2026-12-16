@@ -27,14 +27,23 @@ public partial class SettingsView : UserControl
     private CloudSyncCoordinator? _sync;
     internal ObjectBackupCoordinator? BackupCoordinator { get; set; }
 
-    // 初始为 true：XAML 加载时分段控件会自动选中第 0 项，此时不能当作用户选择（否则会误切到"浅色"）。
-    private bool _syncingSegments = true;
+    // 初始为 true：XAML 加载时下拉框会自动选中第 0 项，此时不能当作用户选择（否则会误切到"浅色"）。
+    private bool _syncingChoices = true;
 
     public SettingsView()
     {
         InitializeComponent();
-        SelectSegment(ThemeSegments, Array.IndexOf(ThemeOrder, ThemeManager.CurrentTheme));
-        SelectSegment(MotionSegments, Array.IndexOf(MotionOrder, MotionPreferences.CurrentMode));
+        InitializeNavigation();
+        foreach (var status in new[] { StartupStatus, MotionStatus, SecurityStatus })
+        {
+            status.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == TextBlock.TextProperty)
+                    status.IsVisible = !string.IsNullOrWhiteSpace(status.Text);
+            };
+        }
+        SelectChoice(ThemeChoice, Array.IndexOf(ThemeOrder, ThemeManager.CurrentTheme));
+        SelectChoice(MotionChoice, Array.IndexOf(MotionOrder, MotionPreferences.CurrentMode));
         AnimateStatus(LabelStatus);
         AnimateStatus(DirectoryStatus);
         AnimateStatus(CsvStatus);
@@ -43,7 +52,7 @@ public partial class SettingsView : UserControl
         AnimateStatus(SyncStatusText);
         ThemeManager.ThemeChanged += UpdateThemeButtons;
         AppUpdateService.Changed += OnAppUpdateChanged;
-        _syncingSegments = false;
+        _syncingChoices = false;
     }
 
     private static void AnimateStatus(TextBlock status)
@@ -60,7 +69,7 @@ public partial class SettingsView : UserControl
     public event EventHandler? VaultChanged;
     public event EventHandler? LockRequested;
 
-    private Window Host => TopLevel.GetTopLevel(this) as Window
+    private Window Host => _operationWindow ?? TopLevel.GetTopLevel(this) as Window
         ?? throw new InvalidOperationException("设置页尚未挂到窗口上。");
 
     public void Show(VaultSession session, VaultLocation location, Action<bool>? pauseWatcher, CloudSyncCoordinator? sync = null, MainViewModel? vault = null)
@@ -84,6 +93,8 @@ public partial class SettingsView : UserControl
             ? "本地保险库"
             : "当前账号：" + session.Account;
         DirectoryBox.Text = location.Directory;
+        StoragePathText.Text = location.Directory;
+        SecurityStatus.Text = "";
         LabelStatus.Text = "";
         DirectoryStatus.Text = "";
         CsvStatus.Text = "";
@@ -94,7 +105,8 @@ public partial class SettingsView : UserControl
         UpdateThemeButtons(ThemeManager.CurrentTheme);
         UpdateMotionButtons();
         UpdateStartupSwitches();
-        UpdateHotkey(null);
+        BuildShortcutRows();
+        LoadDesktopOptions();
         RebuildLabels();
         UpdateEncryptionKeyStatus();
         RefreshUpdateUi();
@@ -252,6 +264,7 @@ public partial class SettingsView : UserControl
             _sync.Changed -= OnSyncChanged;
         }
 
+        LeavePage();
         _session = null;
         _vault = null;
         _location = null;
@@ -513,27 +526,27 @@ public partial class SettingsView : UserControl
     private static readonly string[] ThemeOrder = [ThemeManager.LightTheme, ThemeManager.DarkTheme, ThemeManager.SystemTheme];
     private static readonly string[] MotionOrder = [MotionPreferences.FullMode, MotionPreferences.SystemMode, MotionPreferences.ReducedMode];
 
-    // 分段切换只把选中索引翻译成原来的 ApplyTheme / ApplyMotion；程序同步选中项时不重复保存设置。
-    private void OnThemeSegmentChanged(object? sender, SelectionChangedEventArgs e)
+    // 同步下拉框选中项时跳过保存。
+    private void OnThemeChoiceChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_syncingSegments || ThemeSegments is null || ThemeSegments.SelectedIndex is < 0 or >= 3) return;
-        var theme = ThemeOrder[ThemeSegments.SelectedIndex];
+        if (_syncingChoices || ThemeChoice is null || ThemeChoice.SelectedIndex is < 0 or >= 3) return;
+        var theme = ThemeOrder[ThemeChoice.SelectedIndex];
         if (theme != ThemeManager.CurrentTheme) ApplyTheme(theme);
     }
 
-    private void OnMotionSegmentChanged(object? sender, SelectionChangedEventArgs e)
+    private void OnMotionChoiceChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_syncingSegments || MotionSegments is null || MotionSegments.SelectedIndex is < 0 or >= 3) return;
-        var mode = MotionOrder[MotionSegments.SelectedIndex];
+        if (_syncingChoices || MotionChoice is null || MotionChoice.SelectedIndex is < 0 or >= 3) return;
+        var mode = MotionOrder[MotionChoice.SelectedIndex];
         if (mode != MotionPreferences.CurrentMode) ApplyMotion(mode);
     }
 
-    private void SelectSegment(SegmentedControl segments, int index)
+    private void SelectChoice(ComboBox choice, int index)
     {
-        var previous = _syncingSegments;
-        _syncingSegments = true;
-        try { segments.SelectedIndex = Math.Max(0, index); }
-        finally { _syncingSegments = previous; }
+        var previous = _syncingChoices;
+        _syncingChoices = true;
+        try { choice.SelectedIndex = Math.Max(0, index); }
+        finally { _syncingChoices = previous; }
     }
 
     private void OnLaunchAtStartupChanged(object? sender, RoutedEventArgs e)
@@ -600,112 +613,15 @@ public partial class SettingsView : UserControl
     private void UpdateMotionButtons()
     {
         var mode = MotionPreferences.CurrentMode;
-        SelectSegment(MotionSegments, Array.IndexOf(MotionOrder, mode));
+        SelectChoice(MotionChoice, Array.IndexOf(MotionOrder, mode));
         MotionStatus.Text = mode switch
         {
             MotionPreferences.ReducedMode => "立即切换页面和面板，保留基础操作反馈。",
             MotionPreferences.SystemMode => MotionPreferences.IsEnabled
                 ? "当前系统允许动画，过渡效果已开启。"
                 : "当前系统已关闭动画，过渡效果也会关闭。",
-            _ => "已开启页面、面板与弹窗的过渡动画。"
+            _ => ""
         };
-    }
-
-    private void OnHotkeyFocus(object? sender, GotFocusEventArgs e)
-    {
-        AutofillHotkeyPreferences.Suspend();
-        HotkeyBox.Text = "";
-        HotkeyStatus.Text = "按下新的组合键，例如 Ctrl+Alt+K；按 Esc 取消。";
-    }
-
-    private void OnHotkeyBlur(object? sender, RoutedEventArgs e)
-    {
-        AutofillHotkeyPreferences.Resume();
-        HotkeyBox.Text = AutofillHotkeyPreferences.Current.ToString();
-    }
-
-    private void OnHotkeyKeyDown(object? sender, KeyEventArgs e)
-    {
-        e.Handled = true;
-        if (e.Key == Key.Escape)
-        {
-            EndHotkeyCapture();
-            UpdateHotkey(null);
-            return;
-        }
-
-        var key = e.Key switch
-        {
-            >= Key.A and <= Key.Z or >= Key.F1 and <= Key.F12 => e.Key.ToString(),
-            >= Key.D0 and <= Key.D9 => ((char)('0' + (e.Key - Key.D0))).ToString(),
-            >= Key.NumPad0 and <= Key.NumPad9 => ((char)('0' + (e.Key - Key.NumPad0))).ToString(),
-            Key.Space => "Space",
-            _ => null
-        };
-        if (key is null)
-        {
-            return;
-        }
-
-        var modifiers = HotkeyModifiers.None;
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
-        {
-            modifiers |= HotkeyModifiers.Ctrl;
-        }
-
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Alt))
-        {
-            modifiers |= HotkeyModifiers.Alt;
-        }
-
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
-        {
-            modifiers |= HotkeyModifiers.Shift;
-        }
-
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Meta))
-        {
-            modifiers |= HotkeyModifiers.Win;
-        }
-
-        ApplyHotkey(new AutofillHotkey(modifiers, key));
-    }
-
-    private void OnHotkeyReset(object? sender, RoutedEventArgs e) => ApplyHotkey(AutofillHotkey.Default);
-
-    private void ApplyHotkey(AutofillHotkey hotkey)
-    {
-        string? error;
-        try
-        {
-            error = AutofillHotkeyPreferences.TryApply(hotkey);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            error = "快捷键设置未能保存：" + ex.Message;
-        }
-
-        UpdateHotkey(error);
-        if (error is null)
-        {
-            EndHotkeyCapture();
-        }
-        else
-        {
-            AutofillHotkeyPreferences.Suspend();
-        }
-    }
-
-    private void EndHotkeyCapture() => TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
-
-    private void UpdateHotkey(string? error)
-    {
-        HotkeySection.IsVisible = AutofillHotkeyPreferences.IsSupported;
-        HotkeyBox.Text = AutofillHotkeyPreferences.Current.ToString();
-        HotkeyStatus.Text = error
-            ?? (AutofillHotkeyPreferences.IsActive
-                ? $"已启用：在目标程序的密码框里按 {AutofillHotkeyPreferences.Current}。"
-                : $"{AutofillHotkeyPreferences.Current} 已被其它程序占用，快捷键暂不可用，请换一个组合。");
     }
 
     private void ApplyTheme(string theme)
@@ -716,16 +632,12 @@ public partial class SettingsView : UserControl
 
     private void UpdateThemeButtons(string theme)
     {
-        SelectSegment(ThemeSegments, Array.IndexOf(ThemeOrder, theme));
+        SelectChoice(ThemeChoice, Array.IndexOf(ThemeOrder, theme));
     }
 
     private void OnCancel(object? sender, RoutedEventArgs e)
     {
-        NewKeyBox.Text = "";
-        ConfirmBox.Text = "";
-        MasterBox.Text = "";
-        KeyStatus.Text = "";
-        ErrorBox.IsVisible = false;
+        _operationWindow?.Close();
     }
 
     private async void OnBrowseDirectory(object? sender, RoutedEventArgs e)
@@ -756,6 +668,7 @@ public partial class SettingsView : UserControl
         {
             var updated = _location.Switch(DirectoryBox.Text ?? "", _session);
             DirectoryBox.Text = updated;
+            StoragePathText.Text = updated;
             DirectoryStatus.Text = updated == before
                 ? "缓存目录没有变化。"
                 : "已把缓存文件转移到新目录，并清除原目录。";
@@ -770,7 +683,7 @@ public partial class SettingsView : UserControl
 
     private async void OnSave(object? sender, RoutedEventArgs e)
     {
-        if (_session is null)
+        if (_session is not { } session || _savingCredential)
         {
             return;
         }
@@ -790,13 +703,13 @@ public partial class SettingsView : UserControl
             return;
         }
 
+        _savingCredential = true;
         SaveButton.IsEnabled = false;
         BusyText.IsVisible = true;
         ErrorBox.IsVisible = false;
         KeyStatus.Text = "";
         try
         {
-            var session = _session;
             await Task.Run(() =>
             {
                 if (session.HasMasterPassword)
@@ -810,14 +723,17 @@ public partial class SettingsView : UserControl
             });
             NewKeyBox.Text = "";
             ConfirmBox.Text = "";
-            KeyStatus.Text = "短密钥已更新。";
+            if (_session != session || !session.IsUnlocked) return;
+            SecurityStatus.Text = "短密钥已更新。";
+            _operationWindow?.Close();
         }
         catch (Exception ex) when (ex is CredentialRejectedException or ArgumentException or InvalidOperationException)
         {
-            ShowError(ex.Message);
+            if (_session == session && _operationWindow is not null) ShowError(ex.Message);
         }
         finally
         {
+            _savingCredential = false;
             SaveButton.IsEnabled = true;
             BusyText.IsVisible = false;
             MasterBox.Text = "";
@@ -835,7 +751,7 @@ public partial class SettingsView : UserControl
         {
             if (session.NeedsKeyFileSave)
             {
-                DirectoryStatus.Text = "请先永久保存加密密钥文件，再升级格式。";
+                SecurityStatus.Text = "请先永久保存加密密钥文件，再升级格式。";
                 await SavePendingKeyAsync(session);
                 if (_session != session || !session.IsUnlocked || session.NeedsKeyFileSave)
                 {
@@ -858,7 +774,7 @@ public partial class SettingsView : UserControl
                 return;
             }
 
-            DirectoryStatus.Text = "已升级为本地密钥格式。";
+            SecurityStatus.Text = "已升级为本地密钥格式。";
             UpdateEncryptionKeyStatus();
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException)
@@ -869,7 +785,7 @@ public partial class SettingsView : UserControl
 
     private async void OnChangeMaster(object? sender, RoutedEventArgs e)
     {
-        if (_session is null)
+        if (_session is not { } session || _savingCredential)
         {
             return;
         }
@@ -881,29 +797,36 @@ public partial class SettingsView : UserControl
             return;
         }
 
+        _savingCredential = true;
+        if (sender is Button apply) apply.IsEnabled = false;
         try
         {
             var current = CurrentMasterBox.Text ?? "";
-            var session = _session;
             await Task.Run(() => session.ChangeMasterPassword(current, next));
             if (_session != session || !session.IsUnlocked) return;
             CurrentMasterBox.Text = "";
             NewMasterBox.Text = "";
             ConfirmMasterBox.Text = "";
-            DirectoryStatus.Text = session.ShortUnlockReady
+            SecurityStatus.Text = session.ShortUnlockReady
                 ? "主密码已更换。短密钥仍可解锁，加密密钥保持不变。"
                 : "主密码已更换。下次使用新主密码解锁，加密密钥保持不变。";
             ErrorBox.IsVisible = false;
             UpdateEncryptionKeyStatus();
             if (session.NeedsKeyFileSave)
             {
-                DirectoryStatus.Text = "已升级为独立加密密钥，请永久保存生成的密钥文件。";
+                SecurityStatus.Text = "已升级为独立加密密钥，请永久保存生成的密钥文件。";
                 await SavePendingKeyAsync(session);
             }
+            _operationWindow?.Close();
         }
         catch (Exception ex) when (ex is CredentialRejectedException or ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            ShowError(ex.Message);
+            if (_session == session && _operationWindow is not null) ShowError(ex.Message);
+        }
+        finally
+        {
+            _savingCredential = false;
+            if (sender is Button button) button.IsEnabled = true;
         }
     }
 
@@ -1104,7 +1027,7 @@ public partial class SettingsView : UserControl
     {
         if (_session is not { IsUnlocked: true } session) return;
         var localKey = !session.HasMasterPassword && session.FormatVersion >= VaultStore.FormatVersion;
-        MasterPasswordSection.IsVisible = session.HasMasterPassword || session.NeedsLocalKeyUpgrade;
+        MasterPasswordRow.IsVisible = session.HasMasterPassword || session.NeedsLocalKeyUpgrade;
         ShortKeyHint.Text = localKey
             ? "提交前必须验证当前短密钥。自动填入时仍会再确认一次。"
             : "提交前必须验证当前主密码。短密钥也可以解锁保险库，自动填入时仍会再确认一次。";
@@ -1160,14 +1083,17 @@ public partial class SettingsView : UserControl
         {
             SyncStatusText.Text = "云同步服务未就绪。";
             SyncBoundPanel.IsVisible = false;
-            SyncBindPanel.IsVisible = true;
+            SyncBindPanel.IsVisible = false;
+            SyncSetupPrompt.IsVisible = false;
             return;
         }
 
         SyncStatusText.Text = sync.StatusMessage ?? "";
         var showBind = !sync.IsBound || sync.RequiresRebind;
         SyncBoundPanel.IsVisible = sync.IsBound && !sync.RequiresRebind;
-        SyncBindPanel.IsVisible = showBind;
+        if (!showBind) _showSyncSetup = false;
+        SyncBindPanel.IsVisible = showBind && _showSyncSetup;
+        SyncSetupPrompt.IsVisible = showBind && !_showSyncSetup;
         if (sync.IsBound && !showBind)
         {
             SyncAccountText.Text = sync.Email ?? "";
@@ -1423,14 +1349,10 @@ public partial class SettingsView : UserControl
     /// <summary>创建保险库时选了「从另一台设备同步」：滚到云同步卡片，光标放到邮箱框。</summary>
     public void FocusCloudSync()
     {
-        Dispatcher.UIThread.Post(() =>
-        {
-            SyncSection.BringIntoView();
-            if (SyncBindPanel.IsVisible)
-            {
-                SyncEmailBox.Focus();
-            }
-        }, DispatcherPriority.Loaded);
+        SettingsSearchBox.Text = "";
+        SettingsNavigation.SelectedIndex = Array.FindIndex(_categories, item => item.Page == CloudSettings);
+        if (_sync is { IsBound: false } or { RequiresRebind: true })
+            OnOpenSyncSetup(this, new RoutedEventArgs());
     }
 
     private async void OnSyncDisconnect(object? sender, RoutedEventArgs e)
@@ -1457,8 +1379,20 @@ public partial class SettingsView : UserControl
 
     private void ShowError(string message)
     {
-        ErrorText.Text = message;
-        ErrorBox.IsVisible = true;
+        if (_operationWindow is not null && ShortKeySection.Child is null)
+        {
+            ErrorText.Text = message;
+            ErrorBox.IsVisible = true;
+        }
+        else if (_operationError is { } status)
+        {
+            status.Text = message;
+            status.IsVisible = true;
+        }
+        else if (_category?.Page == DataSettings)
+            DirectoryStatus.Text = message;
+        else
+            SecurityStatus.Text = message;
     }
 
     /// <summary>云同步卡片自己的错误提示，不借用「修改短密钥」卡片的错误框。</summary>

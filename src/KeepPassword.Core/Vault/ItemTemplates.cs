@@ -22,6 +22,7 @@ public static class FieldKeys
     public const string Secret = "secret";
     public const string Token = "token";
     public const string Environment = "environment";
+    public const string BrowserMatch = "browserMatch";
     public const string Product = "product";
     public const string ClientId = "clientId";
     public const string AccountNote = "accountNote";
@@ -193,8 +194,7 @@ public static class ItemTemplates
             new(FieldKeys.ClientId, "账号 / Client ID"),
             new(FieldKeys.ApiKey, "API Key", Sensitive: true),
             new(FieldKeys.Secret, "Secret", Sensitive: true),
-            new(FieldKeys.Token, "Token", Sensitive: true),
-            new(FieldKeys.Environment, "环境", Placeholder: "开发 / 测试 / 生产")
+            new(FieldKeys.Token, "Token", Sensitive: true)
         ],
         VaultItemKind.Cluster =>
         [
@@ -202,7 +202,8 @@ public static class ItemTemplates
         ],
         _ =>
         [
-            new(FieldKeys.Url, "网址", Placeholder: "https://example.com")
+            new(FieldKeys.Url, "网址", Placeholder: "https://example.com"),
+            new(FieldKeys.BrowserMatch, "网址匹配", Placeholder: "留空沿用域名匹配，可填主机、来源或路径")
         ]
     };
 
@@ -300,7 +301,7 @@ public static class ItemTemplates
                 return type.Length == 0 ? "SSH 密钥" : type;
             }
             case VaultItemKind.ApiCredential:
-                return DomainGrouping.HostOf(entry.Url) is { Length: > 0 } apiHost ? apiHost : entry.Field(FieldKeys.Environment);
+                return DomainGrouping.HostOf(entry.Url);
             case VaultItemKind.Cluster:
             {
                 var product = entry.Field(FieldKeys.Product).Trim();

@@ -29,6 +29,7 @@ public static partial class NativeHostRegistration
     {
         var origins = new List<string>();
         AddId(origins, BrowserExtensionLinks.EdgeCrxId);
+        AddId(origins, BrowserExtensionLinks.ChromeStoreExtensionId);
         AddId(origins, BrowserExtensionLinks.SideloadExtensionId);
         if (existing is null)
         {
@@ -69,7 +70,7 @@ public static partial class NativeHostRegistration
         try
         {
             Register(host);
-            return "已重新注册 Edge 扩展连接。请完全退出并重新打开 Edge 后再试。";
+            return "已重新注册 Chrome 和 Edge 扩展连接。请完全退出并重新打开浏览器后再试。";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {

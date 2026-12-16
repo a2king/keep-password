@@ -89,6 +89,7 @@ public class InstallOperationsTests
         Assert.Equal(
             [
                 "chrome-extension://" + BrowserExtensionLinks.EdgeCrxId + "/",
+                "chrome-extension://ecbikdbafaiflkgkniadmgeoklaaadfd/",
                 "chrome-extension://" + BrowserExtensionLinks.SideloadExtensionId + "/",
                 "chrome-extension://abcdefghijklmnopabcdefghijklmnop/"
             ],

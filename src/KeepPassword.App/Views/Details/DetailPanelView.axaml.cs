@@ -563,6 +563,10 @@ public partial class DetailPanelView : UserControl
         if (source.Kind == VaultItemKind.Database && DatabaseConnection(false) is not null)
             actions.Add(new("复制连接串", "Detail.Icon.Database", modifiers => CopyAsync(DatabaseConnection(modifiers.HasFlag(KeyModifiers.Shift)),
                 modifiers.HasFlag(KeyModifiers.Shift), modifiers.HasFlag(KeyModifiers.Shift) ? "已复制（含密码），30 秒后清除" : "连接串已复制"), "复制连接串；按住 Shift 包含密码"));
+        var jdbc = DetailQuickActionFormatter.JdbcUrl(source.SelectedDriver?.Code,
+            FieldValue(FieldKeys.Host), FieldValue(FieldKeys.Port), FieldValue(FieldKeys.Database));
+        if (jdbc is not null)
+            actions.Add(new("复制 JDBC URL", "Detail.Icon.Database", _ => CopyAsync(jdbc, false, "JDBC URL 已复制")));
         if (account is { ShowTotp: true } && TotpGenerator.TryParseSecret(account.TotpField.Value, out _))
             actions.Add(new("复制验证码", "Detail.Icon.Copy", _ => CopyTotpAsync()));
         QuickActions.SetActions(actions);

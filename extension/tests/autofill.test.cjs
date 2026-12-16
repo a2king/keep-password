@@ -6,10 +6,76 @@ const vm = require("node:vm");
 
 const backgroundSource = readFileSync(join(__dirname, "..", "background.js"), "utf8");
 const contentSource = readFileSync(join(__dirname, "..", "content.js"), "utf8");
+const chooserSource = readFileSync(join(__dirname, "..", "chooser.js"), "utf8");
 
 function event() {
   return { listeners: [], addListener(callback) { this.listeners.push(callback); } };
 }
+
+test("account chooser leads with the username and asks for the short key only after selection", () => {
+  const elements = new Map();
+  const sent = [];
+  const port = { onMessage: event(), onDisconnect: event(), postMessage: message => sent.push(message) };
+  let hideThumb;
+  function element() {
+    const classes = new Set();
+    return {
+      children: [], style: {}, offsetTop: 0, offsetHeight: 42, scrollHeight: 42,
+      classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) },
+      listeners: {},
+      appendChild(child) { this.children.push(child); },
+      replaceChildren() { this.children = []; },
+      querySelectorAll() { return this.children; },
+      addEventListener(type, callback) { this.listeners[type] = callback; },
+      focus() { this.focused = true; }
+    };
+  }
+  const sandbox = {
+    setTimeout(callback) { hideThumb = callback; return 1; },
+    clearTimeout() { hideThumb = undefined; },
+    document: {
+      querySelector(selector) {
+        if (!elements.has(selector)) elements.set(selector, element());
+        return elements.get(selector);
+      },
+      createElement: element,
+      addEventListener() {}
+    },
+    window: { parent: { postMessage() {} }, addEventListener() {} },
+    chrome: { runtime: { connect: () => port } }
+  };
+  vm.runInNewContext(chooserSource, sandbox);
+  const list = elements.get(".list");
+  const key = elements.get(".key");
+  const input = elements.get(".key-input");
+  sandbox.onMessage({ type: "init", candidates: [{
+    id: "entry", accountId: "account", username: "tester", name: "后台",
+    website: "http://intranet:8080/admin"
+  }] });
+  assert.equal(key.classList.contains("visible"), false);
+  assert.equal(list.classList.contains("scrolling"), false);
+  list.listeners.scroll();
+  assert.equal(list.classList.contains("scrolling"), true);
+  hideThumb();
+  assert.equal(list.classList.contains("scrolling"), false);
+  assert.equal(list.children[0].children[0].textContent, "tester");
+  assert.equal(list.children[0].children[1].textContent, "http://intranet:8080/admin · 后台");
+  list.children[0].listeners.click();
+  assert.equal(key.classList.contains("visible"), true);
+  assert.equal(list.style.display, "none");
+  assert.equal(input.focused, true);
+  assert.equal(sent.length, 0);
+  input.value = "test-key";
+  key.listeners.submit({ preventDefault() {} });
+  assert.deepEqual({ ...sent[0] }, { type: "fill", entryId: "entry", accountId: "account", shortKey: "test-key" });
+  assert.equal(input.value, "");
+  Object.defineProperty(sandbox.chrome.runtime, "lastError", {
+    get() { throw new Error("Extension context invalidated."); }
+  });
+  port.onDisconnect.listeners[0]();
+  assert.equal(elements.get(".box").hidden, true);
+  assert.equal(sent.length, 1);
+});
 
 function background(store = {}, frameReply = null) {
   const sent = [];
@@ -131,6 +197,44 @@ test("a page that is not the extension chooser cannot open a chooser port", () =
   const harness = background();
   const port = harness.connect({ tab: { id: 1 }, frameId: 0, url: "https://evil.example/" });
   assert.equal(port.disconnected, true);
+});
+
+test("website frames cannot invoke the popup write command and stale popup targets cannot save", () => {
+  const harness = background();
+  harness.chrome.tabs.query = (_query, callback) => callback([{ id: 2, url: "https://service.example/change" }]);
+  const request = { type: "popup-update", url: "https://service.example/old", password: "dummy" };
+  assert.equal(harness.receive(request, { tab: { id: 2 }, url: "https://service.example/change" }, () => {}), false);
+  let result;
+  const popup = { url: "chrome-extension://kp/popup.html" };
+  assert.equal(harness.receive(request, popup, reply => { result = reply; }), true);
+  assert.equal(result.type, "error");
+  assert.equal(harness.nativeMessages.length, 0);
+
+  const current = "https://service.example/change";
+  assert.equal(harness.receive({ ...request, url: current }, popup, () => {}), true);
+  assert.equal(harness.nativeMessages[0].type, "browser-update");
+  assert.equal(harness.nativeMessages[0].url, current);
+});
+
+test("the popup sends an OTP to the captured document and receives status only", async () => {
+  const harness = background();
+  const url = "https://service.example/verify";
+  harness.chrome.tabs.query = (_query, callback) => callback([{ id: 2, url }]);
+  const messages = [];
+  harness.chrome.tabs.sendMessage = async (_tabId, message) => {
+    messages.push(message);
+    return message.type === "popup-form" ? { token: "current-document" } : { filled: true };
+  };
+  const result = new Promise(resolve => harness.receive({ type: "popup-otp", url, shortKey: "dummy" },
+    { url: "chrome-extension://kp/popup.html" }, resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  const request = harness.nativeMessages[0];
+  assert.equal(request.type, "fill-otp");
+  harness.port.onMessage.listeners[0]({ type: "otp", code: "123456", requestId: request.requestId });
+  assert.equal((await result).type, "filled");
+  assert.equal((await result).code, undefined);
+  assert.equal(messages[1].token, "current-document");
+  assert.equal(messages[1].url, url);
 });
 
 test("one request reaches only the last focused frame, including after worker suspension", () => {
@@ -277,14 +381,69 @@ function content() {
       else { callback({ type: "ready" }); }
     }
   } };
-  vm.runInNewContext(contentSource, {
+  const context = vm.createContext({
     HTMLInputElement: Input, document, location, chrome,
     Event: class { constructor(type) { this.type = type; } },
     setTimeout: () => 1, clearTimeout() {}
   });
+  vm.runInContext(contentSource, context);
   return { username, password, notices, requests, location,
-    receive: chrome.runtime.onMessage.listeners[0] };
+    runtime: chrome.runtime, listeners, context, receive: chrome.runtime.onMessage.listeners[0] };
 }
+
+test("closing a chooser on a page left open across extension reload is silent", () => {
+  const harness = content();
+  harness.receive({ type: "fill-request" }, {}, () => {});
+  harness.requests[0].callback({ type: "candidates", candidates: [{ id: "e", accountId: "a" }] });
+  vm.runInContext("mounted = { probe: chooser.probe, iframe: { remove() { globalThis.removed = true; } } };", harness.context);
+  let calls = 0;
+  harness.runtime.sendMessage = () => {
+    calls++;
+    throw new Error("Extension context invalidated.");
+  };
+  harness.listeners.pointerdown({ target: {} });
+  harness.listeners.focusin({ target: harness.password, isTrusted: true });
+  assert.equal(harness.context.removed, true);
+  assert.equal(calls, 1);
+  assert.deepEqual(harness.notices, []);
+});
+
+test("a discovery callback reporting an invalidated context stays quiet", () => {
+  const harness = content();
+  let reply;
+  harness.receive({ type: "fill-request" }, {}, (value) => { reply = value; });
+  harness.runtime.lastError = { message: "Extension context invalidated." };
+  harness.requests[0].callback(undefined);
+  assert.equal(reply.type, "ready");
+  assert.deepEqual(harness.notices, []);
+});
+
+test("a throwing lastError getter retires the old page without using its reply", () => {
+  const harness = content();
+  let reply;
+  harness.receive({ type: "fill-request" }, {}, (value) => { reply = value; });
+  Object.defineProperty(harness.runtime, "lastError", {
+    get() { throw new Error("Extension context invalidated."); }
+  });
+  const response = { type: "fill", username: "stale", password: "dummy" };
+  harness.requests[0].callback(response);
+  harness.listeners.focusin({ target: harness.password, isTrusted: true });
+  assert.equal(harness.requests.length, 1);
+  assert.equal(reply.type, "ready");
+  assert.equal(harness.password.value, "");
+  assert.deepEqual(harness.notices, []);
+});
+
+test("a throwing getURL getter stops old chooser mounts", () => {
+  const harness = content();
+  Object.defineProperty(harness.runtime, "getURL", {
+    get() { throw new Error("Extension context invalidated."); }
+  });
+  let reply;
+  harness.receive({ type: "chooser-mount", probe: "old", nonce: "old" }, {}, value => { reply = value; });
+  assert.equal(reply.type, "failed");
+  assert.equal(vm.runInContext("runtimeInvalidated && !mounted", harness.context), true);
+});
 
 test("controlled inputs get native values and input/change events after approval", () => {
   const harness = content();
@@ -354,11 +513,11 @@ test("candidates closer to the page address come first and the menu stays under 
     { domain: "example.com", name: "根" }
   ], sandbox.location.href);
   assert.deepEqual(ordered.map((item) => item.name), ["近", "根", "远"]);
-  // 普通宽度的输入框：候选框与输入框左右对齐、同宽，位于下方 8px。
+  // 宽输入框下方仍显示紧凑的候选面板。
   const frame = sandbox.chooserFrame({ left: 240, right: 640, top: 100, bottom: 132 }, 1000);
   assert.equal(frame.left, 240);
   assert.equal(frame.top, 140);
-  assert.equal(frame.width, 400);
+  assert.equal(frame.width, 320);
   // 很窄的输入框：保持左对齐，宽度不小于 260（短密钥输入行需要空间）。
   const narrow = sandbox.chooserFrame({ left: 240, right: 420, top: 100, bottom: 132 }, 1000);
   assert.equal(narrow.left, 240);

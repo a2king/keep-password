@@ -20,6 +20,9 @@ public static class VaultItemRules
             return accountError;
         }
 
+        if (entry.Kind == VaultItemKind.Login && entry.Field(FieldKeys.BrowserMatch).Trim() is not ("" or "主机" or "来源" or "路径"))
+            return "网址匹配可留空，或填写主机、来源、路径。";
+
         if (entry.CustomFields.Count > MaxCustomFields)
         {
             return $"自定义字段最多 {MaxCustomFields} 个。";

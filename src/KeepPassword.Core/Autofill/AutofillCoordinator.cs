@@ -1,5 +1,6 @@
 using KeepPassword.Core.Messaging;
 using KeepPassword.Core.Vault;
+using KeepPassword.Core.Totp;
 
 namespace KeepPassword.Core.Autofill;
 
@@ -76,6 +77,15 @@ public static class AutofillCoordinator
             || AutofillMatcher.Match([entry], request).All(match => match.AccountId != account.Id))
         {
             return AutofillResponse.Cancelled();
+        }
+
+        if (request.Operation == "fill-otp")
+        {
+            if (TotpGenerator.TryGenerate(account.TotpSecret ?? "", DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                    out var code, out var remaining))
+                return remaining > 3 ? new AutofillResponse { Type = "otp", Code = code }
+                    : AutofillResponse.Error("验证码即将刷新，请稍后再试。");
+            return AutofillResponse.Error("该账号没有可用的验证码。");
         }
 
         return AutofillResponse.Fill(account.Username, account.Password);

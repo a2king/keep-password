@@ -1,8 +1,9 @@
 namespace KeepPassword.Core.Browser;
 
-/// <summary>浏览器扩展商店入口。Edge 已上架；Chrome 待补充。</summary>
+/// <summary>商店扩展和本地侧载扩展的标识。</summary>
 public static class BrowserExtensionLinks
 {
+    public const string ChromeStoreExtensionId = "ecbikdbafaiflkgkniadmgeoklaaadfd";
     public const string EdgeCrxId = "lbkhkkkmnbhnnmimhadmjappokdfkpgd";
 
     /// <summary>安装包里的扩展带固定公钥，本地安装的 ID 不随目录变化。</summary>

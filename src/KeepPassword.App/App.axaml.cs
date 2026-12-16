@@ -24,7 +24,8 @@ public partial class App : Application
     {
         ThemeManager.Initialize();
         MotionPreferences.Initialize();
-        AutofillHotkeyPreferences.Initialize();
+        ShortcutPreferences.Initialize();
+        DesktopPreferences.Initialize();
         StartupPreferences.Initialize();
         AppUpdateService.Initialize();
 

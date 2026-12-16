@@ -24,6 +24,9 @@ function showResult(tabId, response) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.url === chrome.runtime.getURL("popup.html") && !sender.tab) {
+    return handlePopup(message, sendResponse);
+  }
   if (message && typeof message.type === "string" && message.type.startsWith("chooser-")) {
     return handleChooserMessage(message, sender, sendResponse);
   }
@@ -56,6 +59,76 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }, sendResponse);
   return true;
 });
+
+function handlePopup(message, reply) {
+  const operation = message?.type;
+  if (!["popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read"].includes(operation)) return false;
+  chrome.tabs.query({ active: true, currentWindow: true }, async ([tab]) => {
+    if (!tab?.url || !/^https?:\/\//i.test(tab.url)) {
+      reply({ type: "error", reason: "unsupported-page", message: "请打开 HTTP 或 HTTPS 网站。" });
+      return;
+    }
+    const url = tab.url;
+    if (operation === "popup-fill") {
+      requestFill(tab.id);
+      reply({ type: "ready" });
+      return;
+    }
+    if (operation !== "popup-list" && message.url !== url) {
+      reply({ type: "error", message: "页面已变化，请重新打开插件。" });
+      return;
+    }
+    if (operation === "popup-read") {
+      try {
+        const form = await chrome.tabs.sendMessage(tab.id, { type: "popup-read", url }, { frameId: 0 });
+        if (form?.type === "form") {
+          reply(form);
+          return;
+        }
+      } catch {
+        // The page may need a refresh after extension installation.
+      }
+      reply({ type: "error", message: "没有找到已填写的新密码字段，可以在这里手动输入。" });
+      return;
+    }
+    const nativeType = {
+      "popup-list": "discover-candidates", "popup-generate": "browser-generate",
+      "popup-save": "browser-save", "popup-update": "browser-update", "popup-otp": "fill-otp"
+    }[operation];
+    let documentToken;
+    if (operation === "popup-otp" || operation === "popup-generate") {
+      try {
+        documentToken = (await chrome.tabs.sendMessage(tab.id, { type: "popup-form", url }, { frameId: 0 }))?.token;
+      } catch {
+        // A newly installed extension may need a page refresh.
+      }
+    }
+    sendNative({
+      type: nativeType, url, entryId: message.entryId, accountId: message.accountId,
+      username: message.username, password: message.password, shortKey: message.shortKey, space: message.space
+    }, async (result) => {
+      if (result?.type === "generated" || result?.type === "otp") {
+        const generated = result.type === "generated";
+        let filled = false;
+        if (documentToken) {
+          try {
+            filled = (await chrome.tabs.sendMessage(tab.id, {
+              type: generated ? "popup-new-password" : "popup-otp-fill", url, token: documentToken,
+              value: generated ? result.password : result.code
+            }, { frameId: 0 }))?.filled === true;
+          } catch {
+            // The document can navigate while the native host verifies authorization.
+          }
+        }
+        reply(generated ? { ...result, filled } : filled ? { type: "filled" }
+          : { type: "error", message: "当前页面没有可用的验证码输入框，请点选后重试。" });
+        return;
+      }
+      reply(operation === "popup-list" ? { ...result, url } : result);
+    });
+  });
+  return true;
+}
 
 // 常驻 native port：宿主进程只启动一次，之后每条请求只是一次管道读写。
 // 打开的 native port 也让 MV3 service worker 保持唤醒，空闲一段时间后主动断开。
@@ -94,7 +167,8 @@ function sendNative(message, callback, retried = false) {
   }, NATIVE_TIMEOUT_MS);
   state.pending.set(requestId, entry);
   try {
-    state.port.postMessage({ ...message, requestId });
+    const browser = typeof navigator !== "undefined" && /\bEdg\//.test(navigator.userAgent) ? "edge" : "chrome";
+    state.port.postMessage({ ...message, browser, requestId });
   } catch (error) {
     // port 已失效但 onDisconnect 还没到：换一个新 port 重试一次。
     clearTimeout(entry.timer);
@@ -247,7 +321,8 @@ function cleanCandidates(list) {
     accountId: String((item && item.accountId) || ""),
     name: String((item && item.name) || ""),
     username: String((item && item.username) || ""),
-    domain: String((item && item.domain) || "")
+    domain: String((item && item.domain) || ""),
+    website: String((item && item.website) || "")
   })).filter((item) => item.id && item.accountId);
 }
 

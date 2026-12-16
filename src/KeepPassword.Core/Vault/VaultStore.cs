@@ -998,7 +998,9 @@ public sealed partial class VaultStore
                 ?? throw new InvalidDataException("保险库内容为空。");
             var entries = payload.Entries.Select(entry => entry.ToEntry()).ToList();
             VaultSession.DropDanglingKeyReferences(entries);
-            return (entries, VaultLabels.From(payload.Spaces, payload.Tags, entries));
+            var labels = VaultLabels.From(payload.Spaces, payload.Tags, entries);
+            foreach (var entry in entries) VaultLabels.MigrateLegacyEnvironment(entry, labels);
+            return (entries, labels);
         }
         finally
         {
@@ -1521,6 +1523,7 @@ public sealed partial class VaultStore
                     Id = account.Id,
                     Username = account.Username ?? "",
                     Password = account.Password ?? "",
+                    PasswordHistory = account.PasswordHistory.Count == 0 ? null : account.PasswordHistory.Take(10).ToList(),
                     Note = string.IsNullOrEmpty(account.Note) ? null : account.Note,
                     TotpSecret = string.IsNullOrWhiteSpace(account.TotpSecret) ? null : account.TotpSecret.Trim(),
                     Auth = account.Auth == FieldKeys.AuthSshKey ? FieldKeys.AuthSshKey : null,
@@ -1597,6 +1600,7 @@ public sealed partial class VaultStore
                 Id = account.Id == Guid.Empty ? Guid.NewGuid() : account.Id,
                 Username = account.Username ?? "",
                 Password = account.Password ?? "",
+                PasswordHistory = account.PasswordHistory?.Take(10).ToList() ?? [],
                 Note = account.Note ?? "",
                 TotpSecret = string.IsNullOrWhiteSpace(account.TotpSecret) ? null : account.TotpSecret.Trim(),
                 Auth = account.Auth == FieldKeys.AuthSshKey ? FieldKeys.AuthSshKey : "",
@@ -1635,6 +1639,8 @@ public sealed partial class VaultStore
         public string Username { get; set; } = "";
 
         public string Password { get; set; } = "";
+
+        public List<PreviousPassword>? PasswordHistory { get; set; }
 
         public string? Note { get; set; }
 

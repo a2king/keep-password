@@ -4,6 +4,56 @@ let noticeTimer = null;
 let chooser = null;
 let suppressFocusUntil = 0;
 let focusVersion = 0;
+let runtimeInvalidated = false;
+
+function retireInvalidContext(message) {
+  if (!/extension context invalidated/i.test(message || "")) return false;
+  runtimeInvalidated = true;
+  chooser = null;
+  focused = null;
+  ++focusVersion;
+  candidateCache = null;
+  candidateInflight = null;
+  popupDocumentToken = undefined;
+  childGeometry.clear();
+  unmountChooser();
+  clearTimeout(noticeTimer);
+  notice?.remove();
+  return true;
+}
+
+function readRuntime() {
+  if (runtimeInvalidated) return null;
+  const runtime = chrome.runtime;
+  if (runtime) return runtime;
+  retireInvalidContext("Extension context invalidated.");
+  return null;
+}
+
+function sendRuntime(message, done = () => {}) {
+  if (runtimeInvalidated) {
+    done();
+    return;
+  }
+  try {
+    const runtime = readRuntime();
+    if (!runtime) return done();
+    runtime.sendMessage(message, (reply) => {
+      let error;
+      try {
+        error = readRuntime()?.lastError?.message;
+      } catch (exception) {
+        if (!retireInvalidContext(exception?.message)) throw exception;
+      }
+      if (retireInvalidContext(error) || runtimeInvalidated) done();
+      else done(reply, error);
+    });
+  } catch (error) {
+    // 扩展重载后，留在旧网页里的脚本会同步抛出错误，回调不会被调用。
+    if (!retireInvalidContext(error?.message)) throw error;
+    done();
+  }
+}
 
 function showStatus(response, silent = false) {
   if (silent) return;
@@ -29,7 +79,36 @@ function showStatus(response, silent = false) {
 }
 
 function isPassword(input) {
-  return input instanceof HTMLInputElement && input.type === "password" && input.isConnected && !input.disabled && !input.readOnly;
+  return input instanceof HTMLInputElement && input.type === "password" && input.isConnected && !input.disabled && !input.readOnly
+    && !/\bnew-password\b/i.test(input.getAttribute("autocomplete") || "");
+}
+
+let popupDocumentToken;
+function readNewPasswordForm() {
+  const inputs = Array.from(document.querySelectorAll('input[type="password"][autocomplete~="new-password" i]'))
+    .filter(input => isVisibleField(input) && !input.disabled && !input.readOnly);
+  const groups = new Set(inputs.map(input => input.form));
+  if (inputs.length === 0 || groups.size !== 1 || !inputs[0].value
+    || inputs.some(input => input.value && input.value !== inputs[0].value)) return null;
+  const field = inputs[0];
+  const username = usernameFor(field)?.value || "";
+  return { type: "form", username, password: field.value };
+}
+
+function applyPopupValue(message) {
+  if (!popupDocumentToken || message.token !== popupDocumentToken || typeof message.value !== "string") return false;
+  const otp = message.type === "popup-otp-fill";
+  const attribute = otp ? "one-time-code" : "new-password";
+  const fields = Array.from(document.querySelectorAll(`input[autocomplete~="${attribute}" i]`))
+    .filter(input => isVisibleField(input) && !input.disabled && !input.readOnly
+      && (otp ? ["text", "tel", "number", "password"].includes(input.type) : input.type === "password"));
+  const target = fields.includes(document.activeElement) ? document.activeElement : fields[0];
+  if (!target || (otp && fields.length !== 1 && target !== document.activeElement)) return false;
+  const targets = otp || !target.form ? [target] : fields.filter(field => field.form === target.form);
+  if (!otp && (targets.length > 2 || targets.some(field => field.value))) return false;
+  if (targets.some(field => field.maxLength >= 0 && field.maxLength < message.value.length)) return false;
+  targets.forEach(field => fill(field, message.value));
+  return true;
 }
 
 function isVisibleField(input) {
@@ -91,21 +170,17 @@ function closeChooser() {
   const current = chooser;
   chooser = null;
   if (mounted && mounted.probe === current.probe) unmountChooser();
-  chrome.runtime.sendMessage({ type: "chooser-close", probe: current.probe }, () => {
-    void chrome.runtime.lastError;
-  });
+  sendRuntime({ type: "chooser-close", probe: current.probe });
 }
 
 function rememberPassword(input, automatic = true) {
-  if (!isLoginField(input)) return;
+  if (runtimeInvalidated || !isLoginField(input)) return;
   focused = input;
   focusVersion += 1;
   if (!automatic || Date.now() < suppressFocusUntil) return;
   closeChooser();
   // 只让后台记住聚焦的 frame（供工具栏按钮和快捷键用）；候选直接在这里查询，不再绕回后台。
-  chrome.runtime.sendMessage({ type: "password-focused" }, () => {
-    void chrome.runtime.lastError;
-  });
+  sendRuntime({ type: "password-focused" });
   requestCandidates(input, true, () => {});
 }
 
@@ -134,6 +209,7 @@ function fill(input, value) {
 }
 
 const CHOOSER_MIN_WIDTH = 260;
+const CHOOSER_MAX_WIDTH = 320;
 const CHOOSER_GAP = 8;
 
 function hostLabels(value) {
@@ -168,12 +244,12 @@ function sortCandidatesByAddress(candidates, pageUrl) {
     .map((item) => item.candidate);
 }
 
-// 候选框与输入框左右对齐、同宽；输入框太窄时保持左对齐但不窄于 CHOOSER_MIN_WIDTH（短密钥输入行需要空间），
+// 候选框贴着输入框左边显示，宽度在可用视口内限制在 260–320px。
 // 超出视口右边时整体左移，始终留出 CHOOSER_GAP 边距。
 function chooserFrame(rect, viewportWidth) {
   const inputWidth = Math.max(0, (rect.right ?? rect.left) - rect.left);
   const room = Math.max(0, viewportWidth - CHOOSER_GAP * 2);
-  const width = Math.min(room, Math.max(CHOOSER_MIN_WIDTH, inputWidth));
+  const width = Math.min(room, CHOOSER_MAX_WIDTH, Math.max(CHOOSER_MIN_WIDTH, inputWidth));
   const left = Math.max(CHOOSER_GAP, Math.min(rect.left, viewportWidth - CHOOSER_GAP - width));
   return { left, top: rect.bottom + CHOOSER_GAP, width };
 }
@@ -296,8 +372,17 @@ function unmountChooser() {
 function mountChooser(probe, nonce) {
   unmountChooser();
   const parent = document.body || document.documentElement;
-  if (!parent || typeof document.createElement !== "function" || !chrome.runtime.getURL) return false;
+  if (runtimeInvalidated || !parent || typeof document.createElement !== "function") return false;
   if (parent.tagName && parent.tagName.toUpperCase() === "FRAMESET") return false;
+  let source;
+  try {
+    const runtime = readRuntime();
+    if (!runtime?.getURL) return false;
+    source = runtime.getURL("chooser.html");
+  } catch (error) {
+    if (!retireInvalidContext(error?.message)) throw error;
+    return false;
+  }
   const iframe = document.createElement("iframe");
   iframe.setAttribute("title", "Keep Password 账号选择");
   iframe.setAttribute("allowtransparency", "true");
@@ -308,7 +393,7 @@ function mountChooser(probe, nonce) {
     "min-width": "0", "min-height": "0", "max-width": "none", "max-height": "none",
     width: "0", height: "0", opacity: "0", transform: "none", transition: "opacity 120ms ease", "pointer-events": "auto"
   });
-  iframe.src = chrome.runtime.getURL("chooser.html");
+  iframe.src = source;
   mounted = { probe, iframe, height: 0 };
   // 把一次性 nonce 交给候选框页面，它凭此向后台领取候选。目标源限定为扩展自身。
   iframe.addEventListener("load", () => {
@@ -327,9 +412,7 @@ function closeMounted() {
   if (!mounted) return;
   const probe = mounted.probe;
   unmountChooser();
-  chrome.runtime.sendMessage({ type: "chooser-close", probe }, () => {
-    void chrome.runtime.lastError;
-  });
+  sendRuntime({ type: "chooser-close", probe });
 }
 
 function trackChooser() {
@@ -338,12 +421,13 @@ function trackChooser() {
   let scheduled = false;
   const refresh = () => {
     scheduled = false;
+    if (runtimeInvalidated) return;
     reportGeometry();
     if (mounted) layoutMounted();
     if (lastRelayed && childGeometry.has(lastRelayed)) relayGeometry(lastRelayed);
   };
   const schedule = () => {
-    if (scheduled) return;
+    if (scheduled || runtimeInvalidated) return;
     scheduled = true;
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(refresh);
     else refresh();
@@ -354,6 +438,7 @@ function trackChooser() {
 
 if (typeof window !== "undefined" && window.addEventListener) {
   window.addEventListener("message", (event) => {
+    if (runtimeInvalidated) return;
     const data = event.data;
     if (!data || typeof data !== "object") return;
     if (data.kp === SIZE_MESSAGE) {
@@ -376,18 +461,17 @@ if (typeof window !== "undefined" && window.addEventListener) {
 
 function showCandidates(candidates, password) {
   closeChooser();
-  if (!Array.isArray(candidates) || candidates.length === 0 || !password || !password.isConnected) return;
+  if (runtimeInvalidated || !Array.isArray(candidates) || candidates.length === 0 || !password || !password.isConnected) return;
   const probe = randomId();
   const pageUrl = typeof location !== "undefined" ? location.href : "";
   chooser = { probe, password, version: focusVersion, url: pageUrl };
   const sorted = sortCandidatesByAddress(candidates, pageUrl).map((item) => ({
-    id: item.id, accountId: item.accountId, name: item.name, username: item.username, domain: item.domain
+    id: item.id, accountId: item.accountId, name: item.name, username: item.username, domain: item.domain, website: item.website
   }));
-  chrome.runtime.sendMessage({
+  sendRuntime({
     type: "chooser-open", probe, candidates: sorted,
     mode: isPassword(password) ? "password" : "username", title: document.title
   }, (reply) => {
-    void chrome.runtime.lastError;
     if (!chooser || chooser.probe !== probe) return;
     // 顶层页面挂不上（没有内容脚本、frameset 页面等）时，后台让我们在密码框所在的 frame 里显示。
     if (reply && reply.type === "mount-here" && typeof reply.nonce === "string") mountChooser(probe, reply.nonce);
@@ -399,11 +483,9 @@ function showCandidates(candidates, password) {
 function updateChooser(candidates) {
   if (!chooser) return;
   const sorted = sortCandidatesByAddress(candidates, chooser.url).map((item) => ({
-    id: item.id, accountId: item.accountId, name: item.name, username: item.username, domain: item.domain
+    id: item.id, accountId: item.accountId, name: item.name, username: item.username, domain: item.domain, website: item.website
   }));
-  chrome.runtime.sendMessage({ type: "chooser-update", probe: chooser.probe, candidates: sorted }, () => {
-    void chrome.runtime.lastError;
-  });
+  sendRuntime({ type: "chooser-update", probe: chooser.probe, candidates: sorted });
 }
 
 // 后台转来的已授权凭据：只在密码框、页面地址都没变时填入。
@@ -433,15 +515,16 @@ function receiveFill(message) {
   }
 }
 // 候选缓存：页面加载时预取，聚焦时直接渲染，再后台刷新一次。只含名称、用户名、域名，不含密码。
-// 浏览器匹配只看页面主机名，所以按主机名缓存；SPA 内跳转不需要重新查询。
+// 匹配规则可以包含端口和路径。SPA 跳转到不同路径时重新查询。
 const CANDIDATE_TTL_MS = 30 * 1000;
 const CANDIDATE_REFRESH_MS = 2 * 1000;
 let candidateCache = null;
 let candidateInflight = null;
 
-function pageHost() {
+function pageAddress() {
   try {
-    return new URL(location.href).hostname;
+    const page = new URL(location.href);
+    return page.origin + page.pathname;
   } catch (_error) {
     return String((location && location.href) || "");
   }
@@ -454,26 +537,26 @@ function cacheable(result) {
 
 function resultKey(result) {
   if (!result) return "";
-  const ids = Array.isArray(result.candidates) ? result.candidates.map((item) => `${item.id}/${item.accountId}/${item.name}/${item.username}`) : [];
-  return `${result.type}|${ids.join(",")}`;
+  const candidates = Array.isArray(result.candidates) ? result.candidates.map(item =>
+    [item.id, item.accountId, item.name, item.username, item.domain, item.website]) : [];
+  return JSON.stringify([result.type, candidates]);
 }
 
 function freshCache(host, maxAge) {
   return candidateCache && candidateCache.host === host && Date.now() - candidateCache.at < maxAge ? candidateCache : null;
 }
 
-// 合并同一主机名上并发的查询，所有等待方拿到同一个结果。
+// 合并同一页面地址上的并发查询。
 function fetchCandidates(callback) {
-  const host = pageHost();
+  const host = pageAddress();
   if (candidateInflight && candidateInflight.host === host) {
     if (callback) candidateInflight.callbacks.push(callback);
     return;
   }
   const inflight = { host, callbacks: callback ? [callback] : [] };
   candidateInflight = inflight;
-  chrome.runtime.sendMessage({ type: "discover-candidates", url: location.href, title: document.title }, (response) => {
-    const error = chrome.runtime.lastError;
-    const result = error ? { type: "error", message: error.message } : response;
+  sendRuntime({ type: "discover-candidates", url: location.href, title: document.title }, (response, error) => {
+    const result = runtimeInvalidated ? { type: "ready" } : error ? { type: "error", message: error } : response;
     if (candidateInflight === inflight) candidateInflight = null;
     if (cacheable(result)) candidateCache = { host, at: Date.now(), result };
     if (inflight.callbacks.length === 0 && result) {
@@ -495,7 +578,7 @@ function fetchCandidates(callback) {
 function prefetchCandidates() {
   if (!document.querySelector || typeof location === "undefined" || !/^https?:/i.test(location.href || "")) return;
   const hasLogin = document.querySelector('input[type="password"], input[autocomplete~="username"]');
-  if (hasLogin && !freshCache(pageHost(), CANDIDATE_TTL_MS)) fetchCandidates(null);
+  if (hasLogin && !freshCache(pageAddress(), CANDIDATE_TTL_MS)) fetchCandidates(null);
 }
 
 // 把查询结果展示到聚焦的输入框上，返回给工具栏徽标用的状态。
@@ -536,9 +619,13 @@ function presentCandidates(result, password, automatic, requestVersion, requeste
 }
 
 function requestCandidates(password, automatic, sendResponse) {
+  if (runtimeInvalidated) {
+    sendResponse({ type: "ready" });
+    return false;
+  }
   const requestVersion = focusVersion;
   const requestedUrl = location.href;
-  const host = pageHost();
+  const host = pageAddress();
   const cached = freshCache(host, CANDIDATE_TTL_MS);
   if (cached) {
     // 有缓存就立即显示，不等本机宿主。
@@ -576,6 +663,7 @@ document.addEventListener("pointerdown", (event) => {
 }, true);
 // 关掉候选框后再点一次仍处于焦点的输入框，不会触发 focusin：用 click 重新打开。
 document.addEventListener("click", (event) => {
+  if (runtimeInvalidated) return;
   const target = event.target;
   if (!chooser && event.isTrusted !== false && target === document.activeElement && isLoginField(target)) {
     rememberPassword(target, true);
@@ -584,7 +672,20 @@ document.addEventListener("click", (event) => {
 if (document.activeElement) rememberPassword(document.activeElement, isIdentifier(document.activeElement));
 prefetchCandidates();
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+function receiveRuntimeMessage(message, _sender, sendResponse) {
+  if (runtimeInvalidated) return false;
+  if (["popup-form", "popup-new-password", "popup-otp-fill", "popup-read"].includes(message?.type)) {
+    if (message.url !== location.href) return false;
+    if (message.type === "popup-form") {
+      popupDocumentToken ??= randomId();
+      sendResponse({ token: popupDocumentToken });
+    } else if (message.type === "popup-read") {
+      sendResponse(readNewPasswordForm());
+    } else {
+      sendResponse({ filled: applyPopupValue(message) });
+    }
+    return false;
+  }
   if (message && message.type === "chooser-mount") {
     // 只有顶层页面负责挂载；后台已核对这个 probe 来自同一标签页。
     sendResponse({ type: mountChooser(String(message.probe || ""), String(message.nonce || "")) ? "mounted" : "failed" });
@@ -611,4 +712,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return false;
   }
   return requestCandidates(password, automatic, sendResponse);
-});
+}
+
+try {
+  readRuntime()?.onMessage.addListener(receiveRuntimeMessage);
+} catch (error) {
+  if (!retireInvalidContext(error?.message)) throw error;
+}
