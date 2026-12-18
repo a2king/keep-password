@@ -15,7 +15,7 @@ public class QuickSearchWindowTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LockedSearch_CopiesSecretAfterAuthorizationWithoutUnlockingDesktop(bool coldStart)
+    public async Task LockedSearch_SupportsExplicitUnlockAndUnlockOnCopy(bool coldStart)
     {
         var path = Path.Combine(Path.GetTempPath(), $"kp-locked-search-{Guid.NewGuid():N}.kpvault");
         var store = new VaultStore(KdfProfile.Fast);
@@ -33,13 +33,14 @@ public class QuickSearchWindowTests
         desktop.Lock();
 
         var checks = 0;
-        IReadOnlyList<QuickSearchIndex>? remembered = null;
+        VaultSession? shared = null;
         var window = new QuickSearchWindow(coldStart ? null : index, (key, read) =>
         {
             checks++;
-            using var temporary = store.UnlockWithShortKey(path, key);
-            return Task.FromResult(read(temporary));
-        }, entries => remembered = entries);
+            shared ??= store.UnlockWithShortKey(path, key);
+            if (!shared.VerifyShortKey(key)) throw new UnlockFailedException("短密钥不正确。");
+            return Task.FromResult(read(shared));
+        });
         try
         {
             window.Show();
@@ -58,7 +59,8 @@ public class QuickSearchWindowTests
                 unlock.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 key.Text = "test-short-key";
                 confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.NotNull(remembered);
+                Assert.True(shared?.IsUnlocked);
+                Assert.False(unlock.IsVisible);
             }
             await WaitForAsync(() => results.ItemCount == 1);
             Assert.Equal(coldStart ? 1 : 0, checks);
@@ -80,7 +82,8 @@ public class QuickSearchWindowTests
             Assert.Equal("客户", search.Text);
             Assert.Equal(0, results.SelectedIndex);
             Assert.Equal("dummy-password", await clipboard.TryGetTextAsync());
-            Assert.False(desktop.IsUnlocked);
+            Assert.True(shared?.IsUnlocked);
+            Assert.False(window.FindControl<Button>("UnlockSearchButton")!.IsVisible);
             if (coldStart)
             {
                 await Task.Delay(2600);
@@ -94,6 +97,7 @@ public class QuickSearchWindowTests
         finally
         {
             window.Close();
+            shared?.Dispose();
         }
     }
 

@@ -16,6 +16,8 @@ public partial class UnlockView : UserControl
 
     public event Action<VaultSession>? Unlocked;
 
+    internal bool CanUnlockExternally => !_animating && View is { IsBusy: false, IsCreate: false, IsRecovering: false };
+
     public UnlockView()
     {
         InitializeComponent();

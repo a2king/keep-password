@@ -83,6 +83,35 @@ function isPassword(input) {
     && !/\bnew-password\b/i.test(input.getAttribute("autocomplete") || "");
 }
 
+const SIGNUP_PATH = /(?:^|\/)(?:sign-?up|register|registration|create-account)(?:\/|$)/i;
+const SIGNUP_LABEL = /注册|\b(?:sign\s*up|register|create\s+(?:an?\s+)?account)\b/i;
+
+function observeRegistrationSubmit(event) {
+  if (runtimeInvalidated || !event.isTrusted || !isTopFrame() || event.target?.tagName !== "FORM"
+    || navigator.userActivation?.isActive === false) return;
+  const form = event.target;
+  const label = event.submitter?.textContent || event.submitter?.value || "";
+  if (!SIGNUP_PATH.test(location.pathname) && !SIGNUP_LABEL.test(label)) return;
+  const action = event.submitter?.getAttribute("formaction") || form.action || location.href;
+  if (!URL.canParse(action, location.href) || new URL(action, location.href).origin !== location.origin) return;
+  if (form.querySelector('input[autocomplete~="current-password" i]')) return;
+  const passwords = Array.from(form.querySelectorAll('input[type="password"]'))
+    .filter(field => isVisibleField(field) && !field.disabled && !field.readOnly);
+  const first = passwords.find(field => /\bnew-password\b/i.test(field.getAttribute("autocomplete") || ""));
+  if (!first?.value || passwords.length > 2 || passwords.some(field => field.value !== first.value)) return;
+  const usernames = Array.from(form.querySelectorAll('input[autocomplete~="username" i], input[type="email"], input[name="username"], input[name="user"]'))
+    .filter(field => !field.disabled && isVisibleField(field) && field.value.trim());
+  const username = usernames.find(field => /\busername\b/i.test(field.getAttribute("autocomplete") || "")) || usernames[0];
+  if (username) sendRuntime({ type: "registration-submitted", username: username.value.trim(), password: first.value });
+}
+
+function reportRegistrationDestination() {
+  if (runtimeInvalidated || !isTopFrame() || looksLikeLoginPage() || SIGNUP_PATH.test(location.pathname)
+    || /\/(?:reset-password|verify-email|confirm-email)(?:\/|$)/i.test(location.pathname)
+    || document.querySelector('input[type="password"], input[autocomplete~="one-time-code" i]')) return;
+  sendRuntime({ type: "registration-completed-page" });
+}
+
 let popupDocumentToken;
 function readNewPasswordForm() {
   const inputs = Array.from(document.querySelectorAll('input[type="password"][autocomplete~="new-password" i]'))
@@ -531,8 +560,8 @@ function pageAddress() {
 }
 
 function cacheable(result) {
-  // 不缓存 locked：用户可能刚在桌面端解锁，旧提示会误导。
-  return !!result && (result.type === "candidates" && Array.isArray(result.candidates) || result.type === "noMatch");
+  // 只缓存有账号的结果；下次聚焦应能找到刚保存的账号或刚解锁的保险库。
+  return result?.type === "candidates" && Array.isArray(result.candidates) && result.candidates.length > 0;
 }
 
 function resultKey(result) {
@@ -558,7 +587,10 @@ function fetchCandidates(callback) {
   sendRuntime({ type: "discover-candidates", url: location.href, title: document.title }, (response, error) => {
     const result = runtimeInvalidated ? { type: "ready" } : error ? { type: "error", message: error } : response;
     if (candidateInflight === inflight) candidateInflight = null;
-    if (cacheable(result)) candidateCache = { host, at: Date.now(), result };
+    if (!runtimeInvalidated && host === pageAddress()) {
+      if (cacheable(result)) candidateCache = { host, at: Date.now(), result };
+      else if (result?.type === "noMatch" || result?.type === "locked") candidateCache = null;
+    }
     if (inflight.callbacks.length === 0 && result) {
       // 纯预取时不应收到凭据；万一旧版宿主回了 fill，立即清掉。
       result.username = "";
@@ -607,7 +639,7 @@ function presentCandidates(result, password, automatic, requestVersion, requeste
     }
   }
   if (result?.type === "candidates" && Array.isArray(result.candidates)) {
-    if (requestVersion !== focusVersion || !isLoginField(password) || focused !== password) {
+    if (requestVersion !== focusVersion || location.href !== requestedUrl || !isLoginField(password) || focused !== password) {
       return { type: "ready" };
     }
     showCandidates(result.candidates, password);
@@ -634,11 +666,11 @@ function requestCandidates(password, automatic, sendResponse) {
     const shownKey = resultKey(cached.result);
     fetchCandidates((fresh) => {
       // 后台刷新只在结果变化、且用户还停在同一个输入框、还没选账号时才更新界面。
-      if (!cacheable(fresh) || resultKey(fresh) === shownKey) return;
-      if (requestVersion !== focusVersion || focused !== password || !chooser || chooser.password !== password) return;
-      if (fresh.type === "candidates") {
+      if (resultKey(fresh) === shownKey || requestVersion !== focusVersion
+        || location.href !== requestedUrl || focused !== password || chooser?.password !== password) return;
+      if (cacheable(fresh)) {
         updateChooser(fresh.candidates);
-      } else {
+      } else if (fresh?.type === "noMatch" || fresh?.type === "locked") {
         closeChooser();
       }
     });
@@ -669,11 +701,18 @@ document.addEventListener("click", (event) => {
     rememberPassword(target, true);
   }
 }, true);
-if (document.activeElement) rememberPassword(document.activeElement, isIdentifier(document.activeElement));
-prefetchCandidates();
+function initializeLoginFields() {
+  if (runtimeInvalidated) return;
+  if (document.activeElement && !focused) rememberPassword(document.activeElement);
+  prefetchCandidates();
+}
 
 function receiveRuntimeMessage(message, _sender, sendResponse) {
   if (runtimeInvalidated) return false;
+  if (message?.type === "registration-check-document" && isTopFrame()) {
+    sendResponse({ url: location.href });
+    return false;
+  }
   if (["popup-form", "popup-new-password", "popup-otp-fill", "popup-read"].includes(message?.type)) {
     if (message.url !== location.href) return false;
     if (message.type === "popup-form") {
@@ -718,4 +757,23 @@ try {
   readRuntime()?.onMessage.addListener(receiveRuntimeMessage);
 } catch (error) {
   if (!retireInvalidContext(error?.message)) throw error;
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initializeLoginFields, { once: true });
+} else {
+  initializeLoginFields();
+}
+
+if (typeof window !== "undefined" && isTopFrame() && typeof document.querySelector === "function") {
+  document.addEventListener("submit", observeRegistrationSubmit, true);
+  if (document.readyState === "complete") reportRegistrationDestination();
+  else window.addEventListener("load", reportRegistrationDestination, { once: true });
+  if (window.navigation) {
+    let destinationTimer;
+    window.navigation.addEventListener("navigatesuccess", () => {
+      clearTimeout(destinationTimer);
+      destinationTimer = setTimeout(reportRegistrationDestination, 500);
+    });
+  }
 }

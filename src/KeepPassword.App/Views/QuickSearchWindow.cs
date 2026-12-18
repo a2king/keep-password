@@ -18,9 +18,9 @@ public sealed partial class QuickSearchWindow : Window
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(65) };
     private IReadOnlyList<QuickSearchIndex>? _index;
     private Func<string, Func<VaultSession, object?>, Task<object?>>? _authorize;
-    private Action<IReadOnlyList<QuickSearchIndex>>? _rememberIndex;
     private CopyAction? _pendingAction;
     private bool _busy;
+    internal bool IsAuthorizing => _busy && AuthorizationPanel.IsVisible;
     private int _toastVersion;
     private int _searchVersion;
     private bool _searchPending;
@@ -30,14 +30,13 @@ public sealed partial class QuickSearchWindow : Window
 
     public QuickSearchWindow(VaultSession session) : this(QuickSearchIndex.Capture(session.Entries, includeNotes: true),
         (key, read) => Task.FromResult(session.VerifyShortKey(key) ? read(session) : throw new UnlockFailedException("短密钥不正确。")))
-    { }
+    { UnlockSearchButton.IsVisible = false; }
 
-    internal QuickSearchWindow(IReadOnlyList<QuickSearchIndex>? index, Func<string, Func<VaultSession, object?>, Task<object?>> authorize,
-        Action<IReadOnlyList<QuickSearchIndex>>? rememberIndex = null) : this()
+    internal QuickSearchWindow(IReadOnlyList<QuickSearchIndex>? index, Func<string, Func<VaultSession, object?>, Task<object?>> authorize) : this()
     {
         if (index is not null) _index = SortIndex(index);
         _authorize = authorize;
-        _rememberIndex = rememberIndex;
+        UnlockSearchButton.IsVisible = true;
         Motion.AttachWindow(this);
         SearchBox.TextChanged += (_, _) => ScheduleSearch();
         _searchTimer.Tick += async (_, _) => await RefreshResultsAsync();
@@ -68,7 +67,6 @@ public sealed partial class QuickSearchWindow : Window
             ResultsList.ItemsSource = null;
             _index = null;
             _authorize = null;
-            _rememberIndex = null;
         };
         ScheduleSearch();
     }
@@ -82,7 +80,6 @@ public sealed partial class QuickSearchWindow : Window
         _searchVersion++;
         _searchTimer.Stop();
         SearchResults.IsVisible = !string.IsNullOrWhiteSpace(SearchBox.Text);
-        UnlockSearchButton.IsVisible = SearchResults.IsVisible && _index is null;
         _searchPending = SearchResults.IsVisible && _index is not null;
         if (!_searchPending)
         {
@@ -205,7 +202,7 @@ public sealed partial class QuickSearchWindow : Window
 
     private void OnUnlockSearch(object? sender, RoutedEventArgs e)
     {
-        if (!_busy && _index is null) ShowAuthorization(null);
+        if (!_busy && UnlockSearchButton.IsVisible) ShowAuthorization(null);
     }
 
     private void ResetAuthorization()
@@ -221,11 +218,11 @@ public sealed partial class QuickSearchWindow : Window
     private void ShowAuthorization(CopyAction? action)
     {
         _pendingAction = action;
-        AuthorizationContext.Text = ResultsList.SelectedItem is QuickSearchResult row
+        AuthorizationContext.Text = action is not null && ResultsList.SelectedItem is QuickSearchResult row
             ? string.Join(" · ", new[] { row.Name, row.Account?.Username }.Where(value => !string.IsNullOrWhiteSpace(value)))
-            : "验证后即可搜索保险库中的条目。";
-        ConfirmCopyButton.Content = action is null ? "开始搜索" : "确认复制";
-        AuthorizationTitle.Text = action?.Label ?? "验证短密钥";
+            : "解锁后，客户端和浏览器扩展也会同步解锁。";
+        ConfirmCopyButton.Content = action is null ? "解锁" : UnlockSearchButton.IsVisible ? "解锁并复制" : "确认复制";
+        AuthorizationTitle.Text = action?.Label ?? "解锁保险库";
         SearchContent.IsEnabled = false;
         AuthorizationPanel.IsVisible = true;
         ShortKeyBox.Focus();
@@ -271,12 +268,12 @@ public sealed partial class QuickSearchWindow : Window
             ResultsList.SelectedIndex = Math.Clamp(ResultsList.SelectedIndex + (e.Key == Key.Up ? -1 : 1), 0, ResultsList.ItemCount - 1);
             ResultsList.ScrollIntoView(ResultsList.SelectedIndex);
         }
-        else if (e.Key == Key.Enter && ShortKeyBox.IsFocused && (_pendingAction is not null || _index is null))
+        else if (e.Key == Key.Enter && ShortKeyBox.IsFocused && AuthorizationPanel.IsVisible)
         {
             e.Handled = true;
             _ = ConfirmCopyAsync();
         }
-        else if (e.Key == Key.Enter && SearchBox.IsFocused && UnlockSearchButton.IsVisible)
+        else if (e.Key == Key.Enter && SearchBox.IsFocused && _index is null)
         {
             e.Handled = true;
             OnUnlockSearch(null, e);
@@ -304,7 +301,7 @@ public sealed partial class QuickSearchWindow : Window
     {
         if (_busy || _authorize is not { } authorize) return;
         var action = _pendingAction;
-        var loadIndex = _index is null;
+        var loadIndex = action is null;
         if (string.IsNullOrEmpty(ShortKeyBox.Text))
         {
             ShowStatus("请输入短密钥。", error: true);
@@ -322,13 +319,13 @@ public sealed partial class QuickSearchWindow : Window
         try
         {
             var result = await authorize(shortKey, session => loadIndex
-                ? QuickSearchIndex.Capture(session.Entries)
+                ? QuickSearchIndex.Capture(session.Entries, includeNotes: true)
                 : action!.ReadSecret!(session));
+            UnlockSearchButton.IsVisible = false;
             if (!IsVisible || !AuthorizationPanel.IsVisible || _pendingAction != action) return;
             if (result is IReadOnlyList<QuickSearchIndex> index)
             {
                 _index = SortIndex(index);
-                _rememberIndex?.Invoke(index);
                 ResetAuthorization();
                 ScheduleSearch();
                 SearchBox.Focus();

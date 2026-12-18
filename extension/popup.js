@@ -7,6 +7,7 @@ let url;
 let selected;
 let mode;
 let busy = false;
+let registration;
 
 function status(message, error = false) {
   byId("status").textContent = message;
@@ -14,7 +15,7 @@ function status(message, error = false) {
 }
 
 function updateControls() {
-  for (const element of document.querySelectorAll("button,input")) element.disabled = busy;
+  for (const element of document.querySelectorAll("button,input,select")) element.disabled = busy;
   byId("copy").disabled = busy || !password.value;
 }
 
@@ -25,7 +26,7 @@ async function request(type, values = {}) {
   try {
     const result = await chrome.runtime.sendMessage({ type, url, ...values });
     if (!result || ["error", "locked", "cancelled"].includes(result.type)) {
-      status(result?.message || (result?.type === "locked" ? "请先在桌面端解锁保险库。" : "请检查桌面端连接。"), true);
+      status(result?.message || (result?.type === "locked" ? "保险库已锁定，请重新解锁。" : "请检查桌面端连接。"), true);
     }
     return result;
   } catch {
@@ -90,31 +91,60 @@ async function loadAccounts() {
   return true;
 }
 
+function toggleSpace(adding) {
+  byId("space").hidden = adding;
+  byId("newSpace").hidden = !adding;
+  byId("spaceLabel").htmlFor = adding ? "newSpace" : "space";
+  byId("toggleSpace").textContent = adding ? "返回选择" : "＋ 新增";
+}
+
+byId("toggleSpace").onclick = () => {
+  const adding = byId("newSpace").hidden;
+  toggleSpace(adding);
+  byId(adding ? "newSpace" : "space").focus();
+};
+
 function showForm(next) {
   mode = next;
   const creating = mode === "create";
   const otp = mode === "otp";
+  const signup = mode === "registration";
   controls.reset();
   status("");
   byId("home").hidden = !!mode;
   controls.hidden = !mode;
   if (!mode) return;
-  byId("title").textContent = creating ? "新建账号" : otp ? "填入验证码" : "更新密码";
-  byId("save").textContent = creating ? "保存新账号" : otp ? "确认填入" : "确认更新";
+  byId("title").textContent = signup ? "保存新账号？" : creating ? "新建账号" : otp ? "填入验证码" : "更新密码";
+  byId("save").textContent = signup || creating ? "保存新账号" : otp ? "确认填入" : "确认更新";
+  byId("registrationDismiss").hidden = !signup;
   byId("selected").hidden = creating;
-  byId("selected").textContent = creating ? "" :
+  byId("selected").textContent = signup ? registration.username : creating ? "" :
     [selected.username, selected.name, selected.website || selected.domain].filter(Boolean).join(" · ");
-  byId("userField").hidden = byId("spaceField").hidden = !creating;
-  byId("passwordField").hidden = byId("passwordTools").hidden = otp;
+  byId("userField").hidden = !creating;
+  byId("spaceField").hidden = !creating && !signup;
+  toggleSpace(false);
+  byId("passwordField").hidden = byId("passwordTools").hidden = otp || signup;
   updateControls();
-  (creating ? byId("username") : otp ? shortKey : password).focus();
+  (creating ? byId("username") : otp || signup ? shortKey : password).focus();
+}
+
+async function finishRegistration(message) {
+  registration = null;
+  showForm(null);
+  if (await initializePopup()) status(message);
+}
+
+async function dismissRegistration() {
+  await request("popup-registration-dismiss", { token: registration.token });
+  await finishRegistration("");
 }
 
 for (const id of ["create", "add"]) byId(id).onclick = () => showForm("create");
 byId("edit").onclick = () => showForm("edit");
 byId("otp").onclick = () => showForm("otp");
-byId("back").onclick = () => showForm(null);
-byId("retry").onclick = loadAccounts;
+byId("back").onclick = () => mode === "registration" ? dismissRegistration() : showForm(null);
+byId("registrationDismiss").onclick = dismissRegistration;
+byId("retry").onclick = () => initializePopup();
 password.addEventListener("input", updateControls);
 byId("fill").onclick = async () => {
   if ((await request("popup-fill"))?.type === "ready") window.close();
@@ -150,7 +180,7 @@ controls.onsubmit = async event => {
     byId("username").focus();
     return;
   }
-  if (mode !== "otp" && !password.value) {
+  if (mode !== "otp" && mode !== "registration" && !password.value) {
     status("请填写新密码。", true);
     password.focus();
     return;
@@ -161,7 +191,22 @@ controls.onsubmit = async event => {
     return;
   }
   const values = { shortKey: shortKey.value };
+  if (mode === "create" || mode === "registration") {
+    const adding = !byId("newSpace").hidden;
+    values.space = adding ? byId("newSpace").value.trim().replace(/\s+/g, " ") : byId("space").value;
+    if (adding && !values.space) {
+      status("请填写空间名称，或返回选择已有空间。", true);
+      byId("newSpace").focus();
+      return;
+    }
+  }
   shortKey.value = "";
+  if (mode === "registration") {
+    const result = await request("popup-registration-save", { ...values, token: registration.token });
+    if (result?.type === "saved") await finishRegistration("已保存到保险库。");
+    else shortKey.focus();
+    return;
+  }
   if (mode !== "create") {
     values.entryId = selected.id;
     values.accountId = selected.accountId;
@@ -174,10 +219,50 @@ controls.onsubmit = async event => {
     return;
   }
   const result = await request(mode === "create" ? "popup-save" : "popup-update", {
-    ...values, username: byId("username").value, space: byId("space").value, password: password.value
+    ...values, username: byId("username").value, password: password.value
   });
   if (!["saved", "unchanged"].includes(result?.type)) return;
   showForm(null);
-  if (await loadAccounts()) status(result.type === "unchanged" ? "密码没有变化。" : "已保存到保险库。");
+  if (await initializePopup()) status(result.type === "unchanged" ? "密码没有变化。" : "已保存到保险库。");
 };
-loadAccounts();
+async function initializePopup(key) {
+  byId("retry").hidden = true;
+  byId("home").hidden = true;
+  const pending = await request("popup-registration");
+  registration = pending?.type === "registration" ? pending : null;
+  if (registration) {
+    url = pending.url;
+    byId("site").textContent = new URL(url).origin;
+  }
+  const result = await request("popup-spaces", { shortKey: key });
+  if (result?.type === "locked") {
+    byId("unlock").hidden = false;
+    byId("unlockTitle").textContent = registration ? "解锁以保存新账号" : "解锁保险库";
+    byId("skipRegistration").hidden = !registration;
+    status("");
+    byId("unlockKey").focus();
+    return false;
+  }
+  if (result?.type !== "spaces") {
+    byId("retry").hidden = !byId("unlock").hidden;
+    byId("unlockKey").focus();
+    return false;
+  }
+  byId("unlock").hidden = true;
+  byId("space").replaceChildren(new Option("不指定空间", ""), ...result.spaces.map(name => new Option(name, name)));
+  if (!registration) return loadAccounts();
+  showForm("registration");
+  return true;
+}
+
+byId("unlock").onsubmit = async event => {
+  event.preventDefault();
+  const key = byId("unlockKey").value;
+  byId("unlockKey").value = "";
+  if (!busy && key) await initializePopup(key);
+};
+byId("skipRegistration").onclick = async () => {
+  await request("popup-registration-dismiss", { token: registration.token });
+  window.close();
+};
+initializePopup();

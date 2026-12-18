@@ -26,11 +26,11 @@
   #site:empty,#status:empty { display:none }
   #site,.identity b,.detail { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
   main { padding:14px 16px 16px }
-  button,input { color:inherit; background:transparent; font:inherit; border:0; border-radius:9px }
+  button,input,select { color:inherit; background:transparent; font:inherit; border:0; border-radius:9px }
   button { cursor:pointer; justify-content:center; padding:8px 10px; min-height:36px; font-weight:500; font-size:13px }
   button:hover { background:var(--soft) }
   button:disabled { opacity:.5; cursor:default }
-  button:focus-visible,input:focus { outline:2px solid var(--blue); outline-offset:1px }
+  button:focus-visible,input:focus,select:focus { outline:2px solid var(--blue); outline-offset:1px }
   button.primary { background:#245fe6; color:white; width:100%; font-weight:600; min-height:39px }
   button.primary:hover { background:#174ed1 }
   button.secondary { background:var(--tint); color:var(--blue); flex:1 }
@@ -54,7 +54,10 @@
   #empty strong { display:block; font-size:15px; color:var(--ink); margin-bottom:4px }
   form { display:grid; gap:13px }
   label { display:grid; gap:5px; font-size:13px; font-weight:500 }
-  input { width:100%; border:1px solid var(--line); padding:8px 11px; font-size:14px; font-weight:400; height:38px }
+  input,select { width:100%; min-width:0; border:1px solid var(--line); padding:8px 11px; font-size:14px; font-weight:400; height:38px }
+  select { background:var(--bg); cursor:pointer }
+  #toggleSpace { white-space:nowrap }
+  #spaceField { display:grid; gap:5px; min-width:0 }
   input::placeholder { color:var(--hint) }
   .field { position:relative }
   .field button { position:absolute; right:4px; top:4px }
@@ -73,6 +76,13 @@
   <div><h1>Keep Password</h1><p id="site"></p></div>
 </header>
 <main>
+  <form id="unlock" autocomplete="off" hidden>
+    <h2 id="unlockTitle">解锁保险库</h2>
+    <small>解锁后，客户端、浏览器扩展和快捷搜索将共享解锁状态。</small>
+    <input id="unlockKey" type="password" autocomplete="off" placeholder="输入短密钥" aria-label="短密钥" required>
+    <button class="primary" type="submit">解锁</button>
+    <button id="skipRegistration" class="text" type="button" hidden>暂不保存</button>
+  </form>
   <section id="home" hidden>
     <div class="row spread" id="heading">
       <h2>匹配账号</h2>
@@ -97,7 +107,14 @@
     </div>
     <p id="selected"></p>
     <label id="userField">用户名<input id="username" maxlength="512" placeholder="账号或邮箱"></label>
-    <label id="spaceField">空间<input id="space" maxlength="80" placeholder="可选"></label>
+    <div id="spaceField">
+      <label id="spaceLabel" for="space">空间</label>
+      <div class="row">
+        <select id="space"><option value="">不指定空间</option></select>
+        <input id="newSpace" maxlength="40" placeholder="输入新空间名称" hidden>
+        <button type="button" class="text" id="toggleSpace">＋ 新增</button>
+      </div>
+    </div>
     <div id="passwordField">
       <label for="password">新密码</label>
       <div class="field">
@@ -111,6 +128,7 @@
     </div>
     <label>短密钥<input id="key" type="password" autocomplete="off" placeholder="输入短密钥确认"></label>
     <button type="submit" id="save" class="primary"></button>
+    <button type="button" id="registrationDismiss" class="text" hidden>暂不保存</button>
   </form>
   <p id="status" role="status" aria-live="polite">正在查找账号…</p>
   <button class="text" id="retry" hidden>重试</button>

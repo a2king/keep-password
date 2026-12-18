@@ -49,6 +49,8 @@ public partial class MainWindow : Window
 
     public event Action<VaultSession>? Unlocked;
 
+    internal bool CanUnlockExternally => UnlockRoot.IsVisible && UnlockRoot.CanUnlockExternally;
+
     public MainWindow()
     {
         InitializeComponent();

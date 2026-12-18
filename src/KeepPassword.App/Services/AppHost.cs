@@ -26,6 +26,7 @@ public sealed class AppHost : IDisposable
     private readonly InstanceActivation _activation;
     private readonly CloudSyncCoordinator _cloudSync = new();
     private VaultSession? _session;
+    private int _sessionVersion;
     private MainWindow? _main;
     private QuickSearchWindow? _quickSearch;
     private (string Path, IReadOnlyList<QuickSearchIndex> Entries)? _lockedSearchIndex;
@@ -258,12 +259,7 @@ public sealed class AppHost : IDisposable
             ? new QuickSearchWindow(session)
             : new QuickSearchWindow(!DesktopPreferences.Current.PrivateLockedSearch
                 && _lockedSearchIndex is { } cached && cached.Path == path ? cached.Entries : null,
-                (shortKey, read) => ReadLockedSearchAsync(path, shortKey, read),
-                entries =>
-                {
-                    if (ShortcutPreferences.LockedQuickSearch && !DesktopPreferences.Current.PrivateLockedSearch)
-                        _lockedSearchIndex = (path, entries);
-                });
+                (shortKey, read) => ReadLockedSearchAsync(path, shortKey, read));
         _quickSearch = window;
         window.Closed += (_, _) => _quickSearch = null;
         window.Show();
@@ -276,19 +272,41 @@ public sealed class AppHost : IDisposable
             throw new InvalidOperationException("保险库已切换，请重新打开快捷搜索。");
         if (!File.Exists(path))
             throw new InvalidOperationException("请先在主窗口创建或打开保险库。");
-        if (!_gate.TryEnter("quick-search", out var lease) || lease is null)
+        var window = _quickSearch;
+        if (_session is { IsUnlocked: true } active)
+            return active.VerifyShortKey(shortKey) ? read(active) : throw new UnlockFailedException("短密钥不正确。");
+        var session = await UnlockSharedAsync(shortKey, window, CancellationToken.None);
+        return read(session);
+    }
+
+    private async Task<VaultSession> UnlockSharedAsync(string shortKey, QuickSearchWindow? source, CancellationToken cancellationToken)
+    {
+        var path = _location.VaultFile;
+        var version = _sessionVersion;
+        if (_main?.CanUnlockExternally != true || _locking || _exiting || _session is not null)
+            throw new InvalidOperationException("请先完成客户端的保险库设置或解锁操作。");
+        if (!_gate.TryEnter("shared-unlock", out var lease) || lease is null)
             throw new InvalidOperationException("暂时无法验证短密钥，请稍后再试。");
 
         using (lease)
         {
-            var result = await Task.Run(() =>
+            var session = await Task.Run(() => _store.UnlockWithShortKey(path, shortKey), cancellationToken);
+            try
             {
-                using var temporary = _store.UnlockWithShortKey(path, shortKey);
-                return read(temporary);
-            });
-            if (path != _location.VaultFile || _exiting || !ShortcutPreferences.LockedQuickSearch)
-                throw new InvalidOperationException("保险库已切换，请重新打开快捷搜索。");
-            return result;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (version != _sessionVersion || path != _location.VaultFile || _locking || _exiting
+                    || _main?.CanUnlockExternally != true || _session is not null
+                    || (source is not null && (source != _quickSearch || !source.IsAuthorizing || !ShortcutPreferences.LockedQuickSearch)))
+                    throw new InvalidOperationException("保险库状态已变化，请重试。");
+                if (session.NeedsKeyFileSave)
+                    throw new InvalidOperationException("请先在客户端保存加密密钥文件。");
+                BeginSession(session, source);
+                return session;
+            }
+            finally
+            {
+                if (_session != session) session.Dispose();
+            }
         }
     }
 
@@ -364,7 +382,7 @@ public sealed class AppHost : IDisposable
     private void ShowShell()
     {
         _main = new MainWindow(_store, _location, _detector.IsSupported, PauseWatcher, _cloudSync);
-        _main.Unlocked += BeginSession;
+        _main.Unlocked += session => BeginSession(session, null);
         _main.QuickSearchRequested += ToggleQuickSearch;
         _main.LockRequested += (_, _) => LockVault();
         _main.Closing += OnMainClosing;
@@ -402,9 +420,10 @@ public sealed class AppHost : IDisposable
         }, DispatcherPriority.Background);
     }
 
-    private void BeginSession(VaultSession session)
+    private void BeginSession(VaultSession session, QuickSearchWindow? source)
     {
-        _quickSearch?.Close();
+        _sessionVersion++;
+        if (source is null) _quickSearch?.Close();
         _lockedSearchIndex = null;
         _session = session;
         AutofillIndexStore.Write(session.VaultPath, session.Entries);
@@ -473,6 +492,7 @@ public sealed class AppHost : IDisposable
 
     private void LockVault()
     {
+        _sessionVersion++;
         if (_locking || _session is null)
         {
             return;
@@ -621,6 +641,30 @@ public sealed class AppHost : IDisposable
             });
         }
 
+        if (request.Operation is "browser-spaces" or "browser-save" or "browser-update" or "fill-candidate" or "fill-otp"
+            && _session is not { IsUnlocked: true })
+        {
+            if (string.IsNullOrEmpty(request.ShortKey))
+                return AutofillProtocol.Serialize(AutofillResponse.Locked());
+            try
+            {
+                await UnlockSharedAsync(request.ShortKey, null, cancellationToken);
+            }
+            catch (UnlockFailedException)
+            {
+                return AutofillProtocol.Serialize(AutofillResponse.Error("短密钥不正确。"));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+            {
+                return AutofillProtocol.Serialize(AutofillResponse.Error(ex is InvalidOperationException ? ex.Message : "无法读取保险库。"));
+            }
+        }
+
+        if (request.Operation == "browser-spaces")
+            return AutofillProtocol.Serialize(_session is { IsUnlocked: true } current
+                ? new AutofillResponse { Type = "spaces", Spaces = current.Spaces }
+                : AutofillResponse.Locked());
+
         if (request.Operation is "browser-save" or "browser-update")
         {
             if (_session is not { IsUnlocked: true } active)
@@ -639,15 +683,7 @@ public sealed class AppHost : IDisposable
 
         if (request.Operation is "fill-candidate" or "fill-otp")
         {
-            if (_session is { IsUnlocked: true } unlocked)
-            {
-                return AutofillProtocol.Serialize(AutofillCoordinator.FillCandidate(unlocked, request));
-            }
-
-            var vaultPath = _location.VaultFile;
-            var lockedResponse = await Task.Run(
-                () => AutofillCoordinator.FillCandidateFromLockedVault(_store, vaultPath, request), cancellationToken);
-            return AutofillProtocol.Serialize(lockedResponse);
+            return AutofillProtocol.Serialize(AutofillCoordinator.FillCandidate(_session, request));
         }
 
         var response = await PromptAndFillAsync(request, field: null, cancellationToken);

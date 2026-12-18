@@ -2,6 +2,53 @@ function focusKey(tabId) {
   return `password-frame-${tabId}`;
 }
 
+// Registration drafts are tab-bound and short-lived. Nothing is stored on disk.
+const registrationDrafts = new Map();
+const REGISTRATION_TTL_MS = 60_000;
+
+function clearRegistration(tabId) {
+  const draft = registrationDrafts.get(tabId);
+  if (!draft) return;
+  clearTimeout(draft.timer);
+  registrationDrafts.delete(tabId);
+  if (draft.readyUrl) chrome.action.setBadgeText({ tabId, text: "" });
+}
+
+function webAddress(value) {
+  try {
+    const address = new URL(value);
+    return /^https?:$/.test(address.protocol) ? address : null;
+  } catch {
+    return null;
+  }
+}
+
+function handleRegistration(message, sender) {
+  const source = webAddress(sender.url);
+  if (!sender.tab || sender.frameId !== 0 || !source || sender.documentLifecycle === "prerender") return;
+  const tabId = sender.tab.id;
+  if (message.type === "registration-submitted") {
+    if (typeof message.username !== "string" || !message.username.trim() || message.username.length > 512
+      || typeof message.password !== "string" || !message.password || message.password.length > 4096) return;
+    clearRegistration(tabId);
+    if (registrationDrafts.size >= 10) clearRegistration(registrationDrafts.keys().next().value);
+    registrationDrafts.set(tabId, {
+      source, username: message.username.trim(), password: message.password, readyUrl: null, token: randomToken(),
+      timer: setTimeout(() => clearRegistration(tabId), REGISTRATION_TTL_MS)
+    });
+    return;
+  }
+  const draft = registrationDrafts.get(tabId);
+  if (!draft || draft.readyUrl || source.origin !== draft.source.origin || source.pathname === draft.source.pathname) return;
+  draft.readyUrl = sender.url;
+  draft.documentId = sender.documentId;
+  chrome.action.setBadgeBackgroundColor({ tabId, color: "#245fe6" });
+  chrome.action.setBadgeText({ tabId, text: "+" });
+  if (sender.tab.active && chrome.action.openPopup) {
+    chrome.action.openPopup({ windowId: sender.tab.windowId }).catch(() => {});
+  }
+}
+
 function showResult(tabId, response) {
   const messages = {
     filled: "已填入登录信息。",
@@ -26,6 +73,11 @@ function showResult(tabId, response) {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.url === chrome.runtime.getURL("popup.html") && !sender.tab) {
     return handlePopup(message, sendResponse);
+  }
+  if (message?.type === "registration-submitted" || message?.type === "registration-completed-page") {
+    handleRegistration(message, sender);
+    sendResponse({ type: "ready" });
+    return false;
   }
   if (message && typeof message.type === "string" && message.type.startsWith("chooser-")) {
     return handleChooserMessage(message, sender, sendResponse);
@@ -62,8 +114,56 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 function handlePopup(message, reply) {
   const operation = message?.type;
-  if (!["popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read"].includes(operation)) return false;
+  if (operation === "popup-spaces") {
+    sendNative({ type: "browser-spaces", shortKey: message.shortKey }, reply);
+    return true;
+  }
+  if (!["popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read",
+    "popup-registration", "popup-registration-dismiss", "popup-registration-save"].includes(operation)) return false;
   chrome.tabs.query({ active: true, currentWindow: true }, async ([tab]) => {
+    if (operation.startsWith("popup-registration")) {
+      const draft = registrationDrafts.get(tab?.id);
+      let url = tab?.url;
+      if (draft?.readyUrl && !url) {
+        // Opening the toolbar popup programmatically may not expose Tab.url.
+        const target = { frameId: 0 };
+        if (draft.documentId) target.documentId = draft.documentId;
+        try {
+          const page = await chrome.tabs.sendMessage(tab.id, { type: "registration-check-document" }, target);
+          if (registrationDrafts.get(tab.id) === draft) url = page?.url;
+        } catch {
+          // The document that produced the prompt is gone.
+        }
+      }
+      if (operation === "popup-registration") {
+        reply(draft?.readyUrl && draft.readyUrl === url
+          ? { type: "registration", url, username: draft.username, token: draft.token } : { type: "ready" });
+        return;
+      }
+      if (!draft || draft.readyUrl !== url || message.url !== url || message.token !== draft.token) {
+        reply({ type: "error", message: "保存提示已过期或页面已变化。" });
+        return;
+      }
+      if (operation === "popup-registration-dismiss") {
+        clearRegistration(tab.id);
+        reply({ type: "ready" });
+        return;
+      }
+      if (draft.saving || typeof message.shortKey !== "string" || !message.shortKey) {
+        reply({ type: "error", message: "请填写短密钥，或等待当前保存完成。" });
+        return;
+      }
+      draft.saving = true;
+      sendNative({
+        type: "browser-save", url: draft.source.origin,
+        username: draft.username, password: draft.password, shortKey: message.shortKey, space: message.space
+      }, result => {
+        draft.saving = false;
+        if (result?.type === "saved" && registrationDrafts.get(tab.id) === draft) clearRegistration(tab.id);
+        reply(result);
+      });
+      return;
+    }
     if (!tab?.url || !/^https?:\/\//i.test(tab.url)) {
       reply({ type: "error", reason: "unsupported-page", message: "请打开 HTTP 或 HTTPS 网站。" });
       return;
@@ -260,10 +360,14 @@ function requestFill(tabId, automatic = false) {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  clearRegistration(tabId);
   chrome.storage.session.remove(focusKey(tabId));
   endTabSessions(tabId);
 });
 chrome.tabs.onUpdated.addListener((tabId, change) => {
+  const draft = registrationDrafts.get(tabId);
+  if (draft && change.url && (webAddress(change.url)?.origin !== draft.source.origin
+    || (draft.readyUrl && change.url !== draft.readyUrl))) clearRegistration(tabId);
   if (change.status === "loading") {
     chrome.storage.session.remove(focusKey(tabId));
     endTabSessions(tabId);

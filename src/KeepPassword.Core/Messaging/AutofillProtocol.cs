@@ -16,6 +16,8 @@ public sealed class AutofillResponse
 
     public IReadOnlyList<AutofillCandidate>? Candidates { get; init; }
 
+    public IReadOnlyList<string>? Spaces { get; init; }
+
     public string? Username { get; init; }
 
     public string? Password { get; init; }
@@ -92,6 +94,7 @@ public static class AutofillProtocol
         || string.Equals(type, "fill-candidate", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "fill-otp", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-save", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "browser-spaces", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-update", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-generate", StringComparison.OrdinalIgnoreCase);
 

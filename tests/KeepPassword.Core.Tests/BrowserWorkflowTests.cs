@@ -1,4 +1,5 @@
 using KeepPassword.Core.Autofill;
+using KeepPassword.Core.Messaging;
 using KeepPassword.Core.Vault;
 using KeepPassword.Core.Tests.Support;
 
@@ -6,6 +7,27 @@ namespace KeepPassword.Core.Tests;
 
 public sealed class BrowserWorkflowTests
 {
+    [Fact]
+    public void BrowserSpaces_ListsEmptySpacesAndReusesExistingNames()
+    {
+        Assert.True(AutofillProtocol.TryParseDiscover("""{"type":"browser-spaces"}""", out var request));
+        Assert.Equal("browser-spaces", request.Operation);
+        using var session = TestVault.CreateUnlocked(TestVault.NewPath());
+        session.AddSpace("Work");
+        session.AddSpace("Empty");
+        var reply = AutofillProtocol.Serialize(new AutofillResponse { Type = "spaces", Spaces = session.Spaces });
+        Assert.Contains("Empty", reply);
+        foreach (var name in new[] { "work", "Personal" })
+            Assert.Equal("saved", BrowserLoginEditor.Save(session, new AutofillRequest
+            {
+                Operation = "browser-save", Url = "https://example.test", Space = name,
+                ShortKey = "short-key", Username = "test", Password = "dummy"
+            }).Type);
+        Assert.Equal(3, session.Spaces.Count);
+        Assert.Contains(session.Entries, item => item.Space == "Work");
+        Assert.Contains(session.Entries, item => item.Space == "Personal");
+    }
+
     [Theory]
     [InlineData("http://localhost:8000", "来源", "http://localhost:8000/login", true)]
     [InlineData("http://localhost:8000", "来源", "http://localhost:8001/login", false)]

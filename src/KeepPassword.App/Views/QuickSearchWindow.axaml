@@ -32,6 +32,9 @@
           <PathIcon Data="{StaticResource Icon.Search}" Width="20" Height="20" Margin="20,0,0,0"
                     HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"
                     Foreground="{DynamicResource Kp.TextMuted}" />
+          <Button x:Name="UnlockSearchButton" Content="解锁" Classes="soft"
+                  IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  Margin="0,0,16,0" Click="OnUnlockSearch" />
         </Grid>
         <StackPanel x:Name="SearchResults" IsVisible="False">
           <Border Height="1" Background="{DynamicResource Kp.BorderSubtle}" />
@@ -69,8 +72,6 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <Button x:Name="UnlockSearchButton" Content="验证短密钥后搜索" Classes="soft"
-                  IsVisible="False" Margin="16,10,16,2" Click="OnUnlockSearch" />
           <TextBlock x:Name="StatusText" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="16,6,16,12" />
         </StackPanel>
       </StackPanel>

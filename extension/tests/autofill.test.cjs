@@ -117,7 +117,7 @@ function background(store = {}, frameReply = null) {
     }
   };
   vm.runInNewContext(backgroundSource, {
-    chrome, crypto: require("node:crypto").webcrypto,
+    chrome, URL, crypto: require("node:crypto").webcrypto,
     setTimeout(callback, ms) { timers.set(++timerId, { callback, ms }); return timerId; },
     clearTimeout(id) { timers.delete(id); }
   });
@@ -199,6 +199,22 @@ test("a page that is not the extension chooser cannot open a chooser port", () =
   assert.equal(port.disconnected, true);
 });
 
+test("only the extension popup can request vault spaces or unlock via browser-spaces", () => {
+  const harness = background();
+  const msg = { type: "popup-spaces", shortKey: "dummy" };
+  const page = { tab: { id: 2 }, url: "https://example.test" };
+  assert.equal(harness.receive(msg, page, () => {}), false);
+  assert.equal(harness.receive({ type: "browser-spaces" }, page, () => {}), false);
+  assert.equal(harness.nativeMessages.length, 0);
+  let result;
+  harness.receive(msg, { url: "chrome-extension://kp/popup.html" }, reply => { result = reply; });
+  const native = harness.nativeMessages[0];
+  assert.equal(native.type, "browser-spaces");
+  assert.equal(native.shortKey, "dummy");
+  harness.port.onMessage.listeners[0]({ type: "spaces", spaces: ["Work"], requestId: native.requestId });
+  assert.equal(result.spaces[0], "Work");
+});
+
 test("website frames cannot invoke the popup write command and stale popup targets cannot save", () => {
   const harness = background();
   harness.chrome.tabs.query = (_query, callback) => callback([{ id: 2, url: "https://service.example/change" }]);
@@ -235,6 +251,45 @@ test("the popup sends an OTP to the captured document and receives status only",
   assert.equal((await result).code, undefined);
   assert.equal(messages[1].token, "current-document");
   assert.equal(messages[1].url, url);
+});
+
+test("registration prompt waits for a same-origin destination and saves only after popup approval", async () => {
+  const harness = background();
+  let activeTab = { id: 4, url: "https://test.example/signup" };
+  harness.chrome.tabs.query = (_query, reply) => reply([activeTab]);
+  const popup = { url: "chrome-extension://kp/popup.html" };
+  const request = (message, sender = popup) => new Promise(resolve => harness.receive(message, sender, resolve));
+  const submission = { type: "registration-submitted", username: "test-user", password: "placeholder" };
+  await request(submission, { tab: activeTab, frameId: 0, url: activeTab.url });
+  assert.equal((await request({ type: "popup-registration" })).type, "ready");
+  assert.equal(harness.nativeMessages.length, 0);
+  await request({ type: "registration-completed-page" }, { tab: { id: 8 }, frameId: 0, url: "https://test.example/welcome" });
+  await request({ type: "registration-completed-page" }, { tab: activeTab, frameId: 0, url: "https://other.example/welcome" });
+  assert.equal((await request({ type: "popup-registration" })).type, "ready");
+  const url = "https://test.example/welcome";
+  await request({ type: "registration-completed-page" }, { tab: activeTab, documentId: "destination", frameId: 0, url });
+  activeTab = { id: 4 };
+  harness.chrome.tabs.sendMessage = async (_tabId, message, target) => {
+    assert.equal(message.type, "registration-check-document");
+    assert.equal(target.documentId, "destination");
+    return { url };
+  };
+  const draft = await request({ type: "popup-registration" });
+  assert.equal(draft.username, "test-user");
+  assert.equal(draft.password, undefined);
+  const save = { type: "popup-registration-save", url, token: draft.token, shortKey: "placeholder-key", space: "Work" };
+  assert.equal((await request({ ...save, token: "wrong" })).type, "error");
+  assert.equal(harness.nativeMessages.length, 0);
+  const response = request(save);
+  await new Promise(resolve => setImmediate(resolve));
+  const native = harness.nativeMessages[0];
+  assert.equal(native.type, "browser-save");
+  assert.equal(native.url, "https://test.example");
+  assert.equal(native.password, "placeholder");
+  assert.equal(native.space, "Work");
+  harness.port.onMessage.listeners[0]({ type: "saved", requestId: native.requestId });
+  assert.equal((await response).type, "saved");
+  assert.equal((await request({ type: "popup-registration" })).type, "ready");
 });
 
 test("one request reaches only the last focused frame, including after worker suspension", () => {
@@ -343,7 +398,7 @@ test("a missing content script gives visible toolbar guidance", () => {
   assert.match(harness.titles[0].title, /刷新登录网页/);
 });
 
-function content() {
+function content({ readOnly = false } = {}) {
   const listeners = {};
   const inputs = [];
   const requests = [];
@@ -366,6 +421,7 @@ function content() {
   }
   const username = new Input("text");
   const password = new Input("password");
+  password.readOnly = readOnly;
   inputs.push(username, password);
   const document = {
     title: "Login", activeElement: password,
@@ -617,15 +673,14 @@ test("a username field on a page that already shows a password waits for the pas
 });
 
 test("a read-only password box does not request credentials", () => {
-  const harness = content();
-  harness.password.readOnly = true;
+  const harness = content({ readOnly: true });
   let result;
   harness.receive({ type: "fill-request" }, {}, (response) => { result = response; });
   assert.equal(harness.requests.length, 0);
   assert.equal(result.type, "error");
 });
 
-function cachedContent() {
+function cachedContent({ loading = false } = {}) {
   const listeners = {};
   const requests = [];
   const notices = [];
@@ -640,7 +695,7 @@ function cachedContent() {
   }
   const password = new Input("password");
   const document = {
-    title: "Login", activeElement: null,
+    title: "Login", activeElement: null, readyState: loading ? "loading" : "complete",
     addEventListener(name, callback) { listeners[name] = callback; },
     querySelector: (selector) => (selector.includes('input[type="password"]') ? password : null),
     querySelectorAll: () => [password],
@@ -661,27 +716,39 @@ function cachedContent() {
     setTimeout: () => 1, clearTimeout() {}
   });
   return { password, requests, notices, receive: chrome.runtime.onMessage.listeners[0],
+    finishLoading: () => listeners.DOMContentLoaded(),
+    setFocusedPassword: () => { document.activeElement = password; },
     focus: () => listeners.focusin({ target: password, isTrusted: true }),
     advance: (ms) => { now += ms; } };
 }
 
-test("a login page prefetches candidates once and focus uses the cached answer", () => {
+test("document-start activation picks up a password box that already has focus at DOMContentLoaded", () => {
+  const harness = cachedContent({ loading: true });
+  assert.equal(harness.requests.length, 0);
+  harness.setFocusedPassword();
+  harness.finishLoading();
+  assert.equal(harness.requests.length, 1);
+  assert.equal(harness.requests[0].message.type, "discover-candidates");
+});
+
+test("focus rechecks an earlier no-match and can open the chooser without refreshing", () => {
   const harness = cachedContent();
   assert.equal(harness.requests.length, 1);
   assert.equal(harness.requests[0].message.type, "discover-candidates");
   harness.requests[0].callback({ type: "noMatch" });
 
   harness.focus();
-  assert.equal(harness.requests.length, 1);
+  assert.equal(harness.requests.length, 2);
 
   let result;
-  assert.equal(harness.receive({ type: "fill-request" }, {}, (value) => { result = value; }), false);
-  assert.equal(result.type, "noMatch");
-  assert.match(harness.notices.at(-1), /没有匹配/);
+  assert.equal(harness.receive({ type: "fill-request" }, {}, (value) => { result = value; }), true);
+  assert.equal(harness.requests.length, 2);
+  harness.requests[1].callback({ type: "candidates", candidates: [{ id: "e", accountId: "a" }] });
+  assert.equal(result.type, "candidates");
 
   harness.advance(3000);
   harness.focus();
-  assert.equal(harness.requests.length, 2);
+  assert.equal(harness.requests.length, 3);
 });
 
 test("focus while the prefetch is still pending joins it instead of sending another request", () => {
