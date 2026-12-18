@@ -65,7 +65,7 @@ function showStatus(response, silent = false) {
   };
   let text = response.message || messages[response.type] || "没有可填入的记录。";
   if (/native messaging host not found|specified native messaging host|access to the specified native messaging host/i.test(text)) {
-    text = "浏览器还没有连上 Keep Password。请先打开桌面端，然后完全退出并重新打开 Edge 后再试。";
+    text = "浏览器还没有连上 Keep Password。请先打开桌面端，然后完全退出并重新打开当前浏览器后再试。";
   }
   if (!notice) {
     notice = document.createElement("div");

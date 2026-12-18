@@ -39,7 +39,7 @@ public partial class SettingsView
             new("常规", "Theme", GeneralSettings, "外观 主题 浅色 深色 动画 开机 启动 最小化 托盘 general theme"),
             new("快捷键", "Generator", ShortcutSettings, "热键 搜索 自动填充 主窗口 生成器 验证码 新建 保存 Ctrl Alt Space shortcut hotkey"),
             new("安全与隐私", "Lock", SecuritySettings, "短密钥 主密码 加密密钥 自动锁定 锁屏 休眠 剪贴板 锁定时搜索 security"),
-            new("浏览器扩展", "Search", BrowserSettings, "插件 自动填充 Chrome Edge 商店 安装 修复 连接 browser"),
+            new("浏览器扩展", "Search", BrowserSettings, "插件 自动填充 Chrome Edge 商店 安装 browser"),
             new("空间与标签", "Tag", LabelSettings, "分类 改名 合并 标签 空间 label tags"),
             new("云同步", "Refresh", CloudSettings, "邮箱 绑定 配对 设备 恢复 同步密钥 sync"),
             new("数据与备份", "Folder", DataSettings, "目录 存储 迁移 对象存储 还原 导入 导出 CSV S3 OSS COS backup"),
@@ -352,8 +352,18 @@ public partial class SettingsView
         RefreshSyncUi();
     }
 
-    private void OnOpenChromeExtensionStore(object? sender, RoutedEventArgs e) =>
-        OpenUrl($"https://chromewebstore.google.com/detail/{BrowserExtensionLinks.ChromeStoreExtensionId}");
+    private void OnOpenChromeExtensionStore(object? sender, RoutedEventArgs e) => OpenExtensionStore(edge: false);
+    private void OnOpenEdgeExtensionStore(object? sender, RoutedEventArgs e) => OpenExtensionStore(edge: true);
+
+    private async void OpenExtensionStore(bool edge)
+    {
+        if (BrowserExtensionLinks.TryOpen(edge)) return;
+        var browser = edge ? "Microsoft Edge" : "Google Chrome";
+        var url = BrowserExtensionLinks.StoreAddress(edge);
+        if (await Dialogs.ConfirmAsync(Host, $"无法打开 {browser}",
+            $"请确认已安装 {browser}，也可以复制链接到该浏览器中打开。\n\n{url}", "复制链接"))
+            await ClipboardService.CopyAsync(Host, url, sensitive: false);
+    }
 
     private void OnOpenWebsite(object? sender, RoutedEventArgs e) => OpenUrl("https://www.keep-password.work");
 
@@ -376,44 +386,10 @@ public partial class SettingsView
     {
         var edge = sender is Button { Tag: "Edge" };
         var browser = edge ? "Microsoft Edge" : "Google Chrome";
-        var address = edge ? "edge://extensions/shortcuts" : "chrome://extensions/shortcuts";
-        if (TryLaunchBrowserSettings(edge, address)) return;
+        var address = BrowserExtensionLinks.ShortcutAddress(edge);
+        if (BrowserExtensionLinks.TryOpen(edge, shortcuts: true)) return;
         if (await Dialogs.ConfirmAsync(Host, browser + " 快捷键",
                 $"在 {browser} 地址栏打开以下页面，找到 Keep Password，即可设置或清空自动填充快捷键。\n\n{address}", "复制地址"))
             await ClipboardService.CopyAsync(Host, address, sensitive: false);
-    }
-
-    private static bool TryLaunchBrowserSettings(bool edge, string address)
-    {
-        var start = new ProcessStartInfo { UseShellExecute = false };
-        if (OperatingSystem.IsWindows())
-        {
-            var executable = edge ? "msedge.exe" : "chrome.exe";
-            var relative = edge ? @"Microsoft\Edge\Application" : @"Google\Chrome\Application";
-            var folders = new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ProgramFiles,
-                Environment.SpecialFolder.ProgramFilesX86 };
-            var path = folders.Select(Environment.GetFolderPath).Where(folder => folder.Length > 0)
-                .Select(folder => Path.Combine(folder, relative, executable)).FirstOrDefault(File.Exists);
-            if (path is null) return false;
-            start.FileName = path;
-        }
-        else if (OperatingSystem.IsMacOS())
-        {
-            start.FileName = "/usr/bin/open";
-            start.ArgumentList.Add("-b");
-            start.ArgumentList.Add(edge ? "com.microsoft.edgemac" : "com.google.Chrome");
-        }
-        else
-        {
-            start.FileName = edge ? "microsoft-edge" : "google-chrome";
-        }
-
-        start.ArgumentList.Add(address);
-        try
-        {
-            using var process = Process.Start(start);
-            return process is not null;
-        }
-        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 }

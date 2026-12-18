@@ -153,7 +153,7 @@ Keep Password 是一款本地密码管理器，支持管理日常登录和工作
 1. 运行 `KeepPassword-Setup-win-x64.exe`。
 2. 选择安装目录，可勾选：开始菜单快捷方式、桌面快捷方式、安装完成后立即运行、开机时自动启动。**开机自动启动默认不勾选**，之后也可以在设置里改。
 3. 安装过程有进度条：先解压压缩包，再复制到目标目录。写完直接进入完成页，不需要再点「下一步」；日志收在「详细信息」里，需要排查时展开。
-4. 完成页会说明这次安装改动了什么：重装同一版本时，注册表是 0 项写入（只有内容真的变化才会写）。页面上还有「安装 Edge 扩展」按钮。点「完成」关闭窗口，若勾选了立即运行，主程序会自动启动。
+4. 完成页会说明这次安装改动了什么：重装同一版本时，注册表是 0 项写入（只有内容真的变化才会写）。选择「安装 Chrome 扩展」或「安装 Edge 扩展」会在对应浏览器中打开商店页面。点「完成」关闭窗口，若勾选了立即运行，主程序会自动启动。
 5. 默认安装到 `%LOCALAPPDATA%\Programs\KeepPassword`。覆盖安装会清理旧版本残留程序文件，不会动缓存里的保险库。旧版仍在运行时会弹窗询问是否退出占用进程后再继续。
 6. 安装包是压缩后的自包含运行时（主程序与 Native Host 共用一份），**不需要安装 .NET**。
 7. 卸载运行安装目录里的 `Uninstall.exe`。它会先退出还在运行的程序，清除开机启动、浏览器连接、快捷方式和卸载信息。页面会显示你的保险库保存在哪里；「同时删除保险库数据」**默认不勾选**，勾选后还要再确认一次才能点卸载。静默卸载用 `Uninstall.exe --quiet`（不删数据）。
@@ -313,7 +313,9 @@ pwsh -NoProfile -File artifacts\package.ps1
 
 不带参数时版本号取自 `Directory.Build.props`。发版时用 `scripts\set-version.ps1 -Version 0.9.1` 一次改完所有位置，再打包。提供证书和更新签名私钥即可同时做代码签名与更新签名，详见 [发布与签名](docs/release.md)。
 
-产物在 `artifacts\<版本>\`：安装程序、便携包、两个扩展包、`KeepPassword-Setup-win-x64.exe.sha256`，以及启用更新签名后的 `KeepPassword-Setup-win-x64.exe.sig`。`scripts\prune-artifacts.ps1` 可预览并清理旧版本产物。
+提交 Chrome 应用商店请使用 `KeepPassword-Chrome-Web-Store-<版本>.zip`（不含 `key`）。`KeepPassword-Chrome-Extension-<版本>.zip` 保留固定公钥，供本地加载。Edge 商店使用 `KeepPassword-Edge-Extension-<版本>.zip`。
+
+产物在 `artifacts\<版本>\`：安装程序、便携包、三个扩展包、`KeepPassword-Setup-win-x64.exe.sha256`，以及启用更新签名后的 `KeepPassword-Setup-win-x64.exe.sig`。`scripts\prune-artifacts.ps1` 可预览并清理旧版本产物。
 
 发布到 GitHub Releases 时请一并上传：
 

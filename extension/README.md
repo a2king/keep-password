@@ -2,18 +2,20 @@
 
 浏览器扩展通过 Native Messaging 宿主连接正在运行的 Keep Password 桌面端。当前支持 Chrome / Edge 等 Chromium 浏览器，不支持 Firefox。
 
-## 从 Edge 商店安装（推荐）
+## 从浏览器商店安装（推荐）
+
+Chrome 扩展：[Chrome 应用商店](https://chromewebstore.google.com/detail/keep-password/ecbikdbafaiflkgkniadmgeoklaaadfd?hl=zh-CN)
 
 Edge 扩展已上架（私有）：[Microsoft Edge 加载项](https://microsoftedge.microsoft.com/addons/detail/lbkhkkkmnbhnnmimhadmjappokdfkpgd)
 
 - 商店标识：`0RDCKGQT5LVS`
 - CRX ID：`lbkhkkkmnbhnnmimhadmjappokdfkpgd`
 
-商店版的扩展 ID 是固定的。安装包里的扩展也带固定 ID。安装或启动桌面端时，会把这两个 ID 写进当前 Windows 用户的 Native Messaging 注册表，并认领本机 Edge、Chrome 里已经装好的 Keep Password 扩展。不必再运行注册脚本。私有扩展仍需先通过商店页连接后才能安装。也可在客户端「设置 → 浏览器扩展」打开商店页。
+商店版的扩展 ID 是固定的。安装包里的扩展也带固定 ID。安装或启动桌面端时，会把这些 ID 写进当前 Windows 用户的 Native Messaging 注册表，并认领本机 Edge、Chrome 里已经装好的 Keep Password 扩展。不必再运行注册脚本。私有扩展仍需先通过商店页连接后才能安装。也可在客户端「设置 → 浏览器扩展」打开商店页。
 
 桌面端和扩展可以不分先后安装。如果扩展是后装的，重新打开一次桌面端，再完全退出并重新打开浏览器。换电脑、重装系统，或桌面端换了安装目录之后，同样再启动一次桌面端即可。
 
-## 从本地文件夹加载（开发 / 未上架浏览器）
+## 从本地文件夹加载（开发调试）
 
 ## Windows 首次连接
 

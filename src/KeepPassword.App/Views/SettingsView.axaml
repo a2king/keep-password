@@ -301,13 +301,6 @@
               </StackPanel>
               <Button Grid.Column="1" Classes="soft" Content="Edge 扩展商店 ↗" Click="OnOpenEdgeExtensionStore" />
             </Grid>
-              <Border Classes="settingDivider" />
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
-              <StackPanel VerticalAlignment="Center"><TextBlock Text="本机连接" /></StackPanel>
-              <Button Grid.Column="1" Classes="soft" Content="修复连接" Click="OnRepairEdgeExtension" />
-            </Grid>
-              <TextBlock x:Name="BrowserExtensionStatus" Classes="muted" TextWrapping="Wrap" />
-              <TextBlock Text="打开任意网页后点击 Keep Password 扩展图标，即可确认连接。" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" />
             </StackPanel>
           </Border>
         </StackPanel>

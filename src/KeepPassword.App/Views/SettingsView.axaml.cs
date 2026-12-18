@@ -11,7 +11,6 @@ using KeepPassword.App.ViewModels;
 using KeepPassword.Core.Autofill;
 using KeepPassword.Core.Import;
 using KeepPassword.Core.Sync;
-using KeepPassword.Core.Browser;
 using KeepPassword.Core.Install;
 using KeepPassword.Core.Update;
 using KeepPassword.Core.Vault;
@@ -233,28 +232,6 @@ public partial class SettingsView : UserControl
         {
             UpdateStatus.Text = "无法打开浏览器：" + ex.Message;
         }
-    }
-
-    private void OnOpenEdgeExtensionStore(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = BrowserExtensionLinks.EdgeStoreUrl,
-                UseShellExecute = true
-            });
-            BrowserExtensionStatus.Text = "已打开 Edge 扩展商店。";
-        }
-        catch (Exception ex)
-        {
-            BrowserExtensionStatus.Text = "无法打开浏览器：" + ex.Message;
-        }
-    }
-
-    private void OnRepairEdgeExtension(object? sender, RoutedEventArgs e)
-    {
-        BrowserExtensionStatus.Text = NativeHostRegistration.RepairInstalledHost();
     }
 
     public void Clear()

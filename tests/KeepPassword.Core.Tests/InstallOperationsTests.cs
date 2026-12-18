@@ -5,6 +5,27 @@ namespace KeepPassword.Core.Tests;
 
 public class InstallOperationsTests
 {
+    [Theory]
+    [InlineData(false, false, "https://chromewebstore.google.com/detail/keep-password/ecbikdbafaiflkgkniadmgeoklaaadfd?hl=zh-CN")]
+    [InlineData(true, false, "https://microsoftedge.microsoft.com/addons/detail/lbkhkkkmnbhnnmimhadmjappokdfkpgd")]
+    [InlineData(false, true, "chrome://extensions/shortcuts")]
+    [InlineData(true, true, "edge://extensions/shortcuts")]
+    public void ExtensionLinks_TargetOnlyTheRequestedBrowser(bool edge, bool shortcuts, string url)
+    {
+        Assert.Equal(url, shortcuts ? BrowserExtensionLinks.ShortcutAddress(edge) : BrowserExtensionLinks.StoreAddress(edge));
+        var start = BrowserExtensionLinks.CreateStartInfo(edge, shortcuts);
+        if (OperatingSystem.IsWindows() && start is null) return; // Browser not installed.
+        Assert.NotNull(start);
+        Assert.False(start.UseShellExecute);
+        Assert.Equal(url, start.ArgumentList[^1]);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(edge ? "msedge.exe" : "chrome.exe", Path.GetFileName(start.FileName));
+        else if (OperatingSystem.IsMacOS())
+            Assert.Equal(edge ? "com.microsoft.edgemac" : "com.google.Chrome", start.ArgumentList[1]);
+        else
+            Assert.Equal(edge ? "microsoft-edge" : "google-chrome", start.FileName);
+    }
+
     [Fact]
     public void InstallFromDirectory_OverwritesAndRemovesStaleFiles()
     {

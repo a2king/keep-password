@@ -133,29 +133,30 @@ fi
 echo "== 打包浏览器扩展 =="
 EXT_VERSION="$(python3 -c "import json, sys; print(json.load(open(sys.argv[1], encoding='utf-8'))['version'])" "$ROOT/extension/manifest.json")"
 EXT_ZIP="$OUT/KeepPassword-Chrome-Extension-v$EXT_VERSION.zip"
+STORE_ZIP="$OUT/KeepPassword-Chrome-Web-Store-v$EXT_VERSION.zip"
 EDGE_ZIP="$OUT/KeepPassword-Edge-Extension-v$EXT_VERSION.zip"
-rm -f "$EXT_ZIP" "$EDGE_ZIP"
+rm -f "$EXT_ZIP" "$STORE_ZIP" "$EDGE_ZIP"
 (
   cd "$STAGING/extension"
   zip -r -q -9 "$EXT_ZIP" .
 )
-# Edge 商店拒绝 manifest 里的 key。本地加载仍用带 key 的 Chrome 包，以保持扩展 ID 不变。
-EDGE_STAGE="$OUT/edge-extension"
-rm -rf "$EDGE_STAGE"
-cp -a "$STAGING/extension" "$EDGE_STAGE"
-python3 - "$EDGE_STAGE/manifest.json" <<'PY'
-import pathlib, re, sys
-path = pathlib.Path(sys.argv[1])
-text = re.sub(r'\r?\n[ \t]*"key"\s*:\s*"[^"]*"\s*,', "", path.read_text(encoding="utf-8"), count=1)
-path.write_text(text, encoding="utf-8")
+# 商店包仅包含扩展运行文件，保留本地加载包的固定公钥。
+python3 - "$STAGING/extension" "$STORE_ZIP" "$VERSION" <<'PY'
+import json, pathlib, sys, zipfile
+src = pathlib.Path(sys.argv[1])
+manifest = json.loads((src / "manifest.json").read_text(encoding="utf-8-sig"))
+if manifest["version"] != sys.argv[3]:
+    raise SystemExit("扩展版本与打包版本不一致")
+manifest.pop("key", None)
+with zipfile.ZipFile(sys.argv[2], "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+    for name in ("background.js", "content.js", "chooser.html", "chooser.js", "popup.html", "popup.js", *manifest["icons"].values()):
+        archive.write(src / name, name)
 PY
-(
-  cd "$EDGE_STAGE"
-  zip -r -q -9 "$EDGE_ZIP" .
-)
+cp "$STORE_ZIP" "$EDGE_ZIP"
 
 echo "== 完成 =="
-ls -lh "$OUT/KeepPassword-Setup-win-x64.exe" "$OUT/KeepPassword-Setup-win-x64.exe.sha256" "$OUT/KeepPassword-win-x64.zip" "$EXT_ZIP" "$EDGE_ZIP" "$OUT/payload.zip"
+ls -lh "$OUT/KeepPassword-Setup-win-x64.exe" "$OUT/KeepPassword-Setup-win-x64.exe.sha256" "$OUT/KeepPassword-win-x64.zip" "$EXT_ZIP" "$STORE_ZIP" "$EDGE_ZIP" "$OUT/payload.zip"
 echo "安装目录文件数: $(find "$STAGING" -type f | wc -l)"
 echo "外层可执行文件:"
 ls -lh "$STAGING/KeepPassword.exe" "$STAGING/KeepPassword.NativeHost.exe" "$STAGING/Uninstall.exe"
