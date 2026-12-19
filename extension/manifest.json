@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Keep Password",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvaYsk74/a0DuJ43DnwYy6EzIMrFDwlYD7uSZBbTdpGU5AfXFEDRNCK1ypa4cFOgedZ6gfUm6osGCT6koxkU7KCqNVXtdLhODzf0aaxTmEEwE8worNVfZnAv6MJMqfqblKdf9APhfdfEDsAqFBxO+1IECxy7X2r5t3+03iPwbm5lHHTodOIKRIefxSCgzQwP4Dosek4Np287BRC40ujdS25rQ+HW80gP2Gmpj209tay4KIOCEb02gEnBK2QgkhEzj+4SfzwTNazXSy0a/bkjizoVe0ZY5ZEVvPDzFNhYp8to7AKK3DxTfF6tgYb+2PSO+AE3pANLU8cnFeAJwftvg5QIDAQAB",
   "description": "通过 Keep Password 选择账号，授权填入登录信息和动态验证码",
   "permissions": ["nativeMessaging", "storage", "activeTab", "favicon"],

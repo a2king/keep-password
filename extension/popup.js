@@ -30,6 +30,11 @@ async function request(type, values = {}) {
       byId("globalSearch").hidden = true;
       byId("connection").hidden = true;
       if (mode) byId("keyField").hidden = false;
+      else {
+        byId("home").hidden = true;
+        byId("list").replaceChildren();
+        byId("unlock").hidden = false;
+      }
     }
     if (!result || ["error", "locked", "cancelled"].includes(result.type)) {
       status(result?.message || (result?.type === "locked" ? "保险库已锁定，请重新解锁。" : "请检查桌面端连接。"), true);
@@ -319,7 +324,7 @@ async function initializePopup(key) {
     byId("globalSearch").hidden = false;
     return loadAccounts();
   }
-  const matches = await request("popup-list");
+  const matches = await request("popup-registration-list", { token: registration.token });
   if (matches?.url !== url || !["candidates", "noMatch"].includes(matches.type)) {
     byId("retry").hidden = false;
     return false;

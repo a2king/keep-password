@@ -123,7 +123,7 @@ function handlePopup(message, reply) {
     return true;
   }
   if (!["popup-assist", "popup-copy", "popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read",
-    "popup-registration", "popup-registration-dismiss", "popup-registration-save"].includes(operation)) return false;
+    "popup-registration", "popup-registration-list", "popup-registration-dismiss", "popup-registration-save"].includes(operation)) return false;
   chrome.tabs.query({ active: true, currentWindow: true }, async ([tab]) => {
     if (operation.startsWith("popup-registration")) {
       const draft = registrationDrafts.get(tab?.id);
@@ -146,6 +146,13 @@ function handlePopup(message, reply) {
       }
       if (!draft || draft.readyUrl !== url || message.url !== url || message.token !== draft.token) {
         reply({ type: "error", message: "保存提示已过期或页面已变化。" });
+        return;
+      }
+      if (operation === "popup-registration-list") {
+        sendNative({ type: "discover-candidates", url: draft.source.origin }, result => {
+          if (registrationDrafts.get(tab.id) !== draft) reply({ type: "error", message: "保存提示已过期。" });
+          else reply({ ...result, url });
+        });
         return;
       }
       if (operation === "popup-registration-dismiss") {

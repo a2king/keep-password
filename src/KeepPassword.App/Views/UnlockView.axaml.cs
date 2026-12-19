@@ -112,17 +112,20 @@ public partial class UnlockView : UserControl
         }
     }
 
-    private async Task SubmitAsync()
+    private async void OnDevice(object? sender, RoutedEventArgs e) => await SubmitAsync(device: true);
+
+    private async Task SubmitAsync(bool device = false)
     {
         if (View is not { IsBusy: false } view || _animating)
         {
             return;
         }
 
-        CopyPasswords();
+        if (device) ClearInputValues(); else CopyPasswords();
         var token = _animation.Token;
         Badge.StartSpin();
-        var ok = await view.SubmitAsync();
+        var ok = device ? await view.SubmitDeviceAsync(TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle ?? 0)
+            : await view.SubmitAsync();
         if (token.IsCancellationRequested || View != view)
         {
             view.Session?.Dispose();

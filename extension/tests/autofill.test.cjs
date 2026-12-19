@@ -296,6 +296,13 @@ test((update ? "update" : "registration") + " waits for same origin and popup ap
   assert.equal((await request({ ...save, token: "wrong" })).type, "error");
   assert.equal(harness.nativeMessages.length, 0);
   if (update) Object.assign(save, { accountId: "account", entryId: "entry" });
+  const lookup = request({ type: "popup-registration-list", url, token: draft.token });
+  await new Promise(resolve => setImmediate(resolve));
+  const query = harness.nativeMessages.shift();
+  assert.equal(query.type, "discover-candidates");
+  assert.equal(query.url, "https://test.example");
+  harness.port.onMessage.listeners[0]({ type: "noMatch", requestId: query.requestId });
+  assert.equal((await lookup).url, url);
   const response = request(save);
   await new Promise(resolve => setImmediate(resolve));
   const native = harness.nativeMessages[0];

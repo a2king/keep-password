@@ -2,6 +2,8 @@
 
 Keep Password 是一款本地密码管理器，支持管理日常登录和工作凭据。保险库默认存放在本机。
 
+当前开发分支包含个人资料模板、回收站、归档、密码历史、拼音搜索、浏览器保存提示和安全中心。查看[本地版本记录与测试说明](docs/pc-iterations.md)。旧版客户端尚未适配个人资料和回收站，跨端使用时请先在测试库验证。
+
 [![Latest Release](https://img.shields.io/github/v/release/a2king/keep-password?label=Release)](https://github.com/a2king/keep-password/releases/latest)
 [![License](https://img.shields.io/github/license/a2king/keep-password)](https://github.com/a2king/keep-password/blob/main/LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/a2king/keep-password/releases/latest)

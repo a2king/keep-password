@@ -19,6 +19,7 @@ public static class BrowserLoginEditor
             var existing = session.Entries.FirstOrDefault(item => item.Id == request.EntryId);
             var account = existing?.Accounts.FirstOrDefault(item => item.Id == request.AccountId);
             if (existing is null || account is null
+                || (request.Username is { Length: > 0 } expected && account.Username != expected)
                 || !AutofillMatcher.Match([existing], request).Any(item => item.AccountId == account.Id))
                 return AutofillResponse.Error("账号或网站已变化，请重新选择。");
             if (account.Password == password) return new AutofillResponse { Type = "unchanged" };

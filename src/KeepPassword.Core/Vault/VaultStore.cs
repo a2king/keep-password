@@ -274,9 +274,18 @@ public sealed partial class VaultStore
             envelope.PasswordWrap, envelope.KeyFileSaved, envelope.Version);
     }
 
-    public VaultSession UnlockWithShortKey(string path, string shortKey)
+    public VaultSession UnlockWithShortKey(string path, string shortKey) =>
+        OpenQuick(path, shortKey, null);
+
+    internal VaultSession OpenWithDeviceGrant(string path, byte[] grant)
     {
-        if (string.IsNullOrEmpty(shortKey))
+        if (grant.Length != Argon2Id.HashLength) throw new UnlockFailedException();
+        return OpenQuick(path, "", grant);
+    }
+
+    private VaultSession OpenQuick(string path, string shortKey, byte[]? grant)
+    {
+        if (grant is null && string.IsNullOrEmpty(shortKey))
         {
             throw new ArgumentException("请填写短密钥。", nameof(shortKey));
         }
@@ -290,11 +299,12 @@ public sealed partial class VaultStore
             ?? throw new InvalidOperationException("请先使用主密码解锁一次。");
         if (quick.IsDevice)
         {
+            if (grant != null) throw new UnlockFailedException();
             return UnlockWithDeviceKey(path, envelope, kdf, shortKeyDto.ToMaterial(), shortKey, cipher, quick);
         }
 
         var wrap = quick.Wrap ?? throw new InvalidDataException("保险库文件无法读取。");
-        var wrapKey = Argon2Id.Derive(shortKey, wrap.Profile, wrap.Salt);
+        var wrapKey = grant?.ToArray() ?? Argon2Id.Derive(shortKey, wrap.Profile, wrap.Salt);
         byte[]? masterKey = null;
         var handedOff = false;
         try

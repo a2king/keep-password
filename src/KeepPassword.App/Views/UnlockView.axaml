@@ -137,6 +137,8 @@
 
           <TextBlock views:Motion.RevealOnShow="True" Text="{Binding Error}" Foreground="{DynamicResource Kp.Danger}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,0" IsVisible="{Binding HasError}" />
 
+          <Button Classes="soft" HorizontalAlignment="Stretch" Margin="0,10,0,0" Click="OnDevice"
+                  Content="{Binding DeviceLabel}" IsVisible="{Binding ShowDeviceUnlock}" IsEnabled="{Binding !IsBusy}" />
           <WrapPanel Margin="2,12,0,0" IsVisible="{Binding IsQuick}">
             <Button Classes="link" Content="改用主密码" Margin="0,0,18,4" Click="OnUseMaster" IsVisible="{Binding ShowUseMaster}" />
             <Button Classes="link" Content="使用加密密钥" Margin="0,0,18,4" Click="OnUseEncryptionKey" IsVisible="{Binding ShowUseEncryptionKey}" />

@@ -78,11 +78,14 @@ public partial class MainWindow : Window
         SpacePicker.Created += async name => await AddLabelAsync(name, isSpace: true);
         TagPicker.Toggled += name => View?.ToggleTag(name);
         TagPicker.Created += async name => await AddLabelAsync(name, isSpace: false);
+        AuditRoot.VerifyBackup = CheckBackup;
+        AuditRoot.DeviceSettings = ManageDevice;
+        AuditRoot.CheckBreach = () => OnBreach(this, new RoutedEventArgs());
         AuditRoot.Rerun = () =>
         {
             if (View is not null)
             {
-                AuditRoot.Show(View.Audit());
+                AuditRoot.Show(View.Audit(), _session != null && DeviceUnlock.Enabled(_session.VaultPath));
             }
         };
         BreachRoot.Checker = token => View?.CheckBreachesAsync(token)
@@ -910,6 +913,10 @@ public partial class MainWindow : Window
                     _cloudSync?.NotifyLocalChanged();
                 }
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            {
+                await Dialogs.AlertAsync(this, "无法移入回收站", ex.Message);
+            }
             finally
             {
                 if (View == view && view.HasDetail && revision == _detailRevision)
@@ -950,7 +957,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        AuditRoot.Show(View.Audit());
+        AuditRoot.Show(View.Audit(), _session != null && DeviceUnlock.Enabled(_session.VaultPath));
         ShowPage(AuditPage);
     }
 

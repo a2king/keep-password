@@ -17,6 +17,30 @@ namespace KeepPassword.App.Tests;
 public class DetailDrawerTests
 {
     [AvaloniaFact]
+    public async Task PersonalTemplatesSaveAndRemaskInTheDrawer()
+    {
+        using var fixture = await DrawerFixture.CreateAsync();
+        var window = fixture.Window;
+        var view = window.View!;
+        var menu = Assert.IsType<MenuFlyout>(window.FindControl<Button>("NewItemButton")!.Flyout);
+        foreach (var kind in VaultItemKinds.All.Where(VaultItemKinds.IsPersonal))
+        {
+            var option = menu.Items.OfType<MenuItem>().Single(x => Equals(x.Tag, VaultItemKinds.Code(kind)));
+            option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await fixture.WaitUntilAsync(() => fixture.IsOpen && view.IsNewItem && view.Kind == kind);
+            view.Name = "个人资料" + kind;
+            Assert.False(view.ShowAccounts);
+            foreach (var field in view.PresetFields) field.Value = "test-private";
+            Assert.Null(view.Save());
+            Assert.All(view.PresetFields, f => { Assert.False(f.Revealed); Assert.Equal("test-private", f.Value); });
+        }
+        view.Search = "test-private";
+        Assert.Empty(view.Entries);
+        view.Search = "grzl";
+        Assert.Equal(5, view.Entries.Count);
+    }
+
+    [AvaloniaFact]
     public async Task SwitchingFromUnsavedNewDatabase_PreservesDraftUntilDiscardIsConfirmed()
     {
         using var fixture = await DrawerFixture.CreateAsync();

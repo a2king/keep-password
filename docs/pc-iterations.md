@@ -23,3 +23,18 @@
 ## v1.7.0
 
 常用汉字读音基于本机 Windows ICU Han-Latin 单字转写。支持拼音全拼和两字符起的首字母搜索，多音字可能需要原文。原文直匹配高亮，Enter 进入首项，Alt 加上下键切换详情。核心 313、桌面 147 通过。
+
+## v1.8.0
+
+安全中心可只读验证当前加密密钥能否解密 .kpvault 备份，并按记录更新时间估算未包含的变更。文件上限 256 MB。未验证另存的密钥文件，也未做灾难恢复演练。
+
+通过安全中心单独启用本机解锁。启用时需确认当前短密钥，系统保存对应的本机解锁材料，不保存短密钥原文。短密钥变更后原授权不可用，请停用再重新启用。Windows 11 由应用请求 [系统身份验证](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)，可允许 PIN。材料使用[当前用户 DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) 保护，无法防止同一用户下的其他进程读取，默认关闭。macOS 使用[钥匙串当前生物识别集合](https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/biometrycurrentset)，依赖正确的签名及钥匙串权限。系统验证失败请使用短密钥。
+
+核心 315、应用 148、插件 38 通过。包括错误授权、切换保险库、修改短密钥失效、损坏备份、五种个人资料界面保存和重新遮罩。Windows Hello 与 Touch ID 交互、真实站点登录和安装升级尚未真机验证。Windows 本地测试包未签名，不用于公开发布。
+
+### 本地验收建议
+
+1. 使用独立测试库和虚拟账号，备份原库，先关闭跨端同步。
+2. 新建同站点多账号，检查默认账号、快捷搜索、插件复制、共享解锁和锁定后重新授权。
+3. 修改密码后查看和恢复历史，批量归档、移入回收站再恢复，核对插件和搜索结果。
+4. 导出加密备份并在安全中心验证。启用设备解锁后分别验证取消、成功、改短密钥和停用。
