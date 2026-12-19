@@ -463,6 +463,7 @@ public sealed class MainViewModel : ViewModelBase
             VaultItemKind.Login => "新的登录条目。需要密码时点「生成」，默认是 16 位字母和数字。",
             VaultItemKind.SshKey => "粘贴私钥和公钥内容，保存后只写入加密保险库。",
             VaultItemKind.Cluster => "集群内所有节点共用下方的账号和密码 / 密钥。",
+            _ when VaultItemKinds.IsPersonal(kind) => "使用简短名称方便查找，私密信息请填入下方遮罩字段。",
             _ => $"新的{VaultItemKinds.DisplayName(kind)}条目。一个实例可以添加多个账号，条目类型保存后不能修改。"
         };
     }

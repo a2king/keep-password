@@ -7,7 +7,7 @@ internal sealed class QuickSearchIndex
 {
     private static readonly string[] PublicFields =
     [
-        FieldKeys.Host, FieldKeys.Port, FieldKeys.Protocol, FieldKeys.Driver, FieldKeys.Database,
+        "kp.websites", FieldKeys.Host, FieldKeys.Port, FieldKeys.Protocol, FieldKeys.Driver, FieldKeys.Database,
         FieldKeys.Product, FieldKeys.KeyType, FieldKeys.Fingerprint, FieldKeys.ClientId, FieldKeys.Environment
     ];
 
@@ -15,7 +15,7 @@ internal sealed class QuickSearchIndex
         [FieldKeys.ApiKey, FieldKeys.Secret, FieldKeys.Token, FieldKeys.PrivateKey, FieldKeys.Passphrase];
 
     internal static IReadOnlyList<QuickSearchIndex> Capture(IEnumerable<VaultEntry> entries, bool includeNotes = false) =>
-        entries.Where(entry => !entry.IsDeleted).Select(entry => new QuickSearchIndex(entry, includeNotes)).ToArray();
+        entries.Where(entry => entry.Active).Select(entry => new QuickSearchIndex(entry, includeNotes)).ToArray();
 
     private QuickSearchIndex(VaultEntry source, bool includeNotes)
     {
@@ -45,7 +45,8 @@ internal sealed class QuickSearchIndex
                 TotpGenerator.TryParseSecret(account.TotpSecret ?? "", out _),
                 account.PasswordHistory.Select(previous => previous.ReplacedAt).ToArray());
         });
-        AvailableSecrets = SecretFields.Where(key => source.Field(key).Length > 0).ToHashSet(StringComparer.Ordinal);
+        AvailableSecrets = SecretFields.Concat(ItemTemplates.Fields(source).Where(f => f.Sensitive).Select(f => f.Key))
+            .Where(key => source.Field(key).Length > 0).ToHashSet(StringComparer.Ordinal);
     }
 
     public VaultEntry Entry { get; }

@@ -199,7 +199,7 @@ public sealed partial class QuickSearchWindow : Window
         foreach (var node in entry.Nodes)
             Add("复制节点 " + node.Name, node.Port.Length == 0 ? node.Host : $"{node.Host}:{node.Port}");
         foreach (var key in index.AvailableSecrets)
-            AddSecret("复制 " + key, (current, _) => current.Field(key));
+            AddSecret("复制 " + (ItemTemplates.Fields(entry).FirstOrDefault(f => f.Key == key)?.Label ?? key), (current, _) => current.Field(key));
         if (availability is not null)
             foreach (var changedAt in availability.History)
                 AddSecret($"复制历史密码 · {changedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}",

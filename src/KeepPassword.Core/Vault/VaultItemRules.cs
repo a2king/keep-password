@@ -53,6 +53,13 @@ public static class VaultItemRules
             }
         }
 
+        if (VaultItemKinds.IsPersonal(entry.Kind))
+        {
+            if (string.IsNullOrWhiteSpace(entry.Name)) return "请填写便于搜索的名称。";
+            var required = ItemTemplates.Fields(entry)[0];
+            if (string.IsNullOrWhiteSpace(entry.Field(required.Key))) return $"请填写{required.Label}。";
+        }
+
         return entry.Kind switch
         {
             VaultItemKind.Server => ValidateServer(entry),

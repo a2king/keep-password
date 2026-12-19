@@ -180,6 +180,33 @@ public static class ItemTemplates
 
     public static IReadOnlyList<FieldSpec> Fields(VaultEntry entry) => entry.Kind switch
     {
+        VaultItemKind.SecureNote =>
+        [
+            new("noteBody", "笔记正文", Sensitive: true, Multiline: true)
+        ],
+        VaultItemKind.Wifi =>
+        [
+            new("wifiPassword", "网络密码", Sensitive: true),
+            new("ssid", "网络名称（SSID）", Sensitive: true)
+        ],
+        VaultItemKind.PaymentCard =>
+        [
+            new("cardNumber", "卡号", Sensitive: true),
+            new("holder", "持卡人", Sensitive: true),
+            new("expires", "有效期（月/年）", Sensitive: true),
+            new("bank", "发卡行", Sensitive: true)
+        ],
+        VaultItemKind.Identity =>
+        [
+            new("documentNumber", "证件号码", Sensitive: true),
+            new("legalName", "姓名", Sensitive: true),
+            new("documentType", "证件类型", Sensitive: true),
+            new("validUntil", "有效期", Sensitive: true)
+        ],
+        VaultItemKind.RecoveryCodes =>
+        [
+            new("codes", "恢复码（每行一个）", Sensitive: true, Multiline: true)
+        ],
         VaultItemKind.Server => ServerFields(entry),
         VaultItemKind.Database => DatabaseFields(Driver(entry.Field(FieldKeys.Driver)).Code),
         VaultItemKind.SshKey =>

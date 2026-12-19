@@ -14,6 +14,20 @@ namespace KeepPassword.App.Tests;
 public class QuickSearchWindowTests
 {
     [Fact]
+    public void PersonalFieldsNeverEnterTheSearchIndex()
+    {
+        foreach (var kind in VaultItemKinds.All.Where(VaultItemKinds.IsPersonal))
+        {
+            var item = new VaultEntry { Kind = kind, Name = "Work" };
+            foreach (var field in ItemTemplates.Fields(item)) item.SetField(field.Key, "private-value");
+            var index = QuickSearchIndex.Capture([item], includeNotes: true).Single();
+            Assert.Empty(index.Entry.Fields);
+            Assert.NotEmpty(index.AvailableSecrets);
+            Assert.False(EntrySearch.Matches(item, "private-value"));
+        }
+    }
+
+    [Fact]
     public void SearchSeparatesSiblingAccountsAndRanksExactMatches()
     {
         var a = new VaultAccount { Username = "admin-team", Note = "private note" };

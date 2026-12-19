@@ -182,6 +182,11 @@
                 <Button.Flyout>
                   <MenuFlyout Placement="BottomEdgeAlignedRight">
                     <MenuItem Header="登录" Tag="login" Click="OnNewItem" />
+                    <MenuItem Header="安全笔记" Tag="note" Click="OnNewItem" />
+                    <MenuItem Header="Wi-Fi" Tag="wifi" Click="OnNewItem" />
+                    <MenuItem Header="银行卡" Tag="card" Click="OnNewItem" />
+                    <MenuItem Header="身份证件" Tag="identity" Click="OnNewItem" />
+                    <MenuItem Header="恢复码" Tag="recovery" Click="OnNewItem" />
                     <MenuItem Header="服务器" Tag="server" Click="OnNewItem" />
                     <MenuItem Header="数据库" Tag="database" Click="OnNewItem" />
                     <MenuItem Header="SSH 密钥" Tag="sshKey" Click="OnNewItem" />
