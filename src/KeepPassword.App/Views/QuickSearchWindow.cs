@@ -167,10 +167,10 @@ public sealed partial class QuickSearchWindow : Window
             }
         }
         return rows.OrderBy(r => r.Score).ThenBy(r => r.Rank).Take(100)
-            .Select(r => BuildResult(r.Row, r.Account)).ToArray();
+            .Select(r => BuildResult(r.Row, r.Account, recentOnly ? "" : needle)).ToArray();
     }
 
-    private static QuickSearchResult BuildResult(QuickSearchIndex index, VaultAccount? account)
+    private static QuickSearchResult BuildResult(QuickSearchIndex index, VaultAccount? account, string query)
     {
         var options = new List<CopyAction>();
         var entry = index.Entry;
@@ -215,7 +215,7 @@ public sealed partial class QuickSearchWindow : Window
             }));
         }
 
-        return new QuickSearchResult(index, account, options);
+        return new QuickSearchResult(index, account, options) { Query = query };
 
         void Add(string label, string? value)
         {
@@ -503,6 +503,7 @@ internal sealed class QuickSearchResult(QuickSearchIndex index, VaultAccount? ac
 {
     public Avalonia.Media.IImage? Logo => EntryIcons.Logo(Entry);
     public bool HasLogo => Logo is not null;
+    public string Query { get; init; } = "";
     public string Badge => EntryIcons.Badge(Entry);
     public IReadOnlyList<CopyAction> Actions => actions;
     public IReadOnlyList<CopyAction> InlineActions { get; } = actions.TakeWhile(action => action.ShortLabel.Length <= 5).Take(3).ToArray();

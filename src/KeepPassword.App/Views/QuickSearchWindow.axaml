@@ -36,7 +36,7 @@
     <Grid>
       <StackPanel x:Name="SearchContent">
         <Grid>
-          <TextBox x:Name="SearchBox" Classes="inline" Watermark="搜索名称、账号、地址或标签"
+          <TextBox x:Name="SearchBox" Classes="inline" Watermark="搜索账号、拼音首字母或多个关键词"
                    BorderThickness="0" Background="Transparent" FontSize="20"
                    Height="62" Padding="56,0,128,0" VerticalContentAlignment="Center"
                    AutomationProperties.Name="搜索保险库" />
@@ -68,8 +68,8 @@
                     </Panel>
                   </Border>
                   <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Details}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis"
+                    <views:SearchLabel Query="{Binding Query}" Caption="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <views:SearchLabel Query="{Binding Query}" Caption="{Binding Details}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis"
                                ToolTip.Tip="{Binding Details}" />
                   </StackPanel>
                   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">

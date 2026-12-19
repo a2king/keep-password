@@ -47,6 +47,8 @@ public sealed class LabelChipView : ViewModelBase
 
 public sealed class EntryItemView : ViewModelBase
 {
+    private string _query = "";
+    public string Query { get => _query; set => Set(ref _query, value); }
     public bool Compact { get; init; } = DesktopPreferences.Current.CompactList;
     public bool CanCopyPassword { get; init; }
     private bool _isSelected;
@@ -1023,6 +1025,7 @@ public sealed class MainViewModel : ViewModelBase
                 continue;
             }
 
+            view.Query = Search;
             view.IsSelected = view.Id == selected;
             view.ShowSpace = _spaceFilter == AllKey && view.Space.Length > 0;
             entries.Add(view);

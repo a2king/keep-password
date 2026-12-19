@@ -254,6 +254,13 @@ public partial class MainWindow : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (!e.Handled && _activePage == ItemsPage && View?.HasDetail == true && e.KeyModifiers == KeyModifiers.Alt
+            && e.Key is Key.Up or Key.Down)
+        {
+            e.Handled = true;
+            _ = AdjacentAsync(e.Key == Key.Up ? -1 : 1);
+            return;
+        }
         if (e.Handled || ShortcutPreferences.Capturing || ShortcutPreferences.FromKey(e) is not { } gesture)
             return;
 
@@ -585,8 +592,25 @@ public partial class MainWindow : Window
         SearchBox.Focus();
     }
 
-    private void OnSearchKeyDown(object? sender, KeyEventArgs e)
+    private async void OnAdjacent(object? sender, RoutedEventArgs e) =>
+        await AdjacentAsync(sender is Button { Tag: "prev" } ? -1 : 1);
+
+    private async Task AdjacentAsync(int step)
     {
+        if (View is not { } view || view.Entries.Count == 0) return;
+        var position = view.Entries.ToList().FindIndex(x => x.Id == view.DetailId);
+        int next = position < 0 ? 0 : (position + step + view.Entries.Count) % view.Entries.Count;
+        await OpenCardAsync(view, view.Entries[next].Id);
+    }
+
+    private async void OnSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && View is { } owner && owner.Entries.FirstOrDefault() is { } first)
+        {
+            e.Handled = true;
+            await OpenCardAsync(owner, first.Id);
+            return;
+        }
         if (e.Key == Key.Escape && View is { HasSearch: true })
         {
             View.Search = "";

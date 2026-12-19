@@ -9,7 +9,7 @@ public static class AutofillMatcher
         if (string.IsNullOrWhiteSpace(query) || query.Length > 128) return [];
         var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         return Catalog(entries).Where(c => terms.All(term =>
-            new[] { c.Name, c.Username, c.Domain, c.Website }.Any(s => s?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)))
+            PhoneticSearch.Contains(c.Name, term) || new[] { c.Name, c.Username, c.Domain, c.Website }.Any(s => s?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)))
             .DistinctBy(c => (c.Id, c.AccountId)).Take(30).ToList();
     }
 
