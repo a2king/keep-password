@@ -38,7 +38,14 @@ public static class EntrySearch
         return entry => Matches(entry, needle, normalizedNeedle);
     }
 
-    private static bool Matches(VaultEntry entry, string needle, string normalizedNeedle)
+    public static Func<VaultEntry, VaultAccount?, bool> CreateAccountMatcher(string query)
+    {
+        var needle = query.Trim();
+        var normalized = Separators.Replace(needle, "");
+        return (entry, account) => Matches(entry, needle, normalized, account);
+    }
+
+    private static bool Matches(VaultEntry entry, string needle, string normalizedNeedle, VaultAccount? account = null)
     {
         bool Contains(string? value) =>
             !string.IsNullOrEmpty(value) &&
@@ -48,7 +55,8 @@ public static class EntrySearch
 
         return Contains(entry.Name)
             || Contains(entry.Url)
-            || entry.Accounts.Any(account => Contains(account.Username) || Contains(account.Note))
+            || (account is null ? entry.Accounts.Any(item => Contains(item.Username) || Contains(item.Note))
+                : Contains(account.Username) || Contains(account.Note))
             || Contains(entry.Note)
             || Contains(entry.Space)
             || entry.Tags.Any(Contains)

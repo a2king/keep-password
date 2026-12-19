@@ -38,7 +38,7 @@ public partial class SettingsView
         [
             new("常规", "Theme", GeneralSettings, "外观 主题 浅色 深色 动画 开机 启动 最小化 托盘 general theme"),
             new("快捷键", "Generator", ShortcutSettings, "热键 搜索 自动填充 主窗口 生成器 验证码 新建 保存 Ctrl Alt Space shortcut hotkey"),
-            new("安全与隐私", "Lock", SecuritySettings, "短密钥 主密码 加密密钥 自动锁定 锁屏 休眠 剪贴板 锁定时搜索 security"),
+            new("安全与隐私", "Lock", SecuritySettings, "短密钥 主密码 加密密钥 自动锁定 锁屏 休眠 剪贴板 锁定时搜索 快捷搜索 复制成功后 security"),
             new("浏览器扩展", "Search", BrowserSettings, "插件 自动填充 Chrome Edge 商店 安装 browser"),
             new("空间与标签", "Tag", LabelSettings, "分类 改名 合并 标签 空间 label tags"),
             new("云同步", "Refresh", CloudSettings, "邮箱 绑定 配对 设备 恢复 同步密钥 sync"),
@@ -56,6 +56,7 @@ public partial class SettingsView
             Scroller.Classes.Remove("scrolling");
         };
         AutoLockWait.ItemsSource = IdleOptions.Select(minutes => minutes == 0 ? "从不" : $"{minutes} 分钟").ToArray();
+        AfterQuickCopy.ItemsSource = new[] { "保留搜索结果", "清空搜索框", "关闭弹窗" };
         ClipboardWait.ItemsSource = ClipboardOptions.Select(seconds => $"{seconds} 秒").ToArray();
         AutomationProperties.SetName(AutoLockWait, "空闲后自动锁定");
         AutomationProperties.SetName(ClipboardWait, "自动清空敏感剪贴板内容");
@@ -249,6 +250,7 @@ public partial class SettingsView
         _loadingDesktopOptions = true;
         var options = DesktopPreferences.Current;
         AutoLockWait.SelectedIndex = Math.Max(0, Array.IndexOf(IdleOptions, options.IdleMinutes));
+        AfterQuickCopy.SelectedIndex = Math.Clamp(options.AfterQuickCopy, 0, 2);
         ClipboardWait.SelectedIndex = Math.Max(0, Array.IndexOf(ClipboardOptions, options.ClipboardSeconds));
         TrayCloseSwitch.IsChecked = options.HideToTray;
         WorkstationLock.IsChecked = options.LockOnWorkstationLock;
@@ -278,6 +280,7 @@ public partial class SettingsView
                 LockOnWorkstationLock = WorkstationLock.IsChecked == true,
                 LockOnSuspend = SuspendLock.IsChecked == true,
                 IdleMinutes = IdleOptions[AutoLockWait.SelectedIndex],
+                AfterQuickCopy = Math.Max(0, AfterQuickCopy.SelectedIndex),
                 ClipboardSeconds = ClipboardOptions[ClipboardWait.SelectedIndex],
                 PrivateLockedSearch = PrivateSearchSwitch.IsChecked == true
             });

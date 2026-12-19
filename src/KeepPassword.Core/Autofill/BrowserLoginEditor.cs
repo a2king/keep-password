@@ -7,7 +7,8 @@ public static class BrowserLoginEditor
 {
     public static AutofillResponse Save(VaultSession session, AutofillRequest request)
     {
-        if (!session.VerifyShortKey(request.ShortKey)) return AutofillResponse.Error("短密钥不正确。");
+        if (!session.IsUnlocked) return AutofillResponse.Locked();
+        if (!string.IsNullOrEmpty(request.ShortKey) && !session.VerifyShortKey(request.ShortKey)) return AutofillResponse.Error("短密钥不正确。");
         if (BrowserAddress.Parse(request.Url) is not { } page) return AutofillResponse.Error("无法识别当前网站。");
         if (request.Password is not { Length: > 0 and <= 4096 } password)
             return AutofillResponse.Error("请填写有效的密码。");

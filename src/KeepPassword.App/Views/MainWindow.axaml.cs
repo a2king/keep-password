@@ -54,6 +54,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Activated += (_, _) => View?.RefreshRecentOrder();
         SettingsRoot.BackupCoordinator = _objectBackup;
         _objectBackup.Changed += SettingsRoot.RefreshObjectBackup;
         _detailTranslation.X = DetailHost.Width;
@@ -304,14 +305,97 @@ public partial class MainWindow : Window
             return;
         }
 
-        var revision = BeginDetailChange();
-        if (!await ConfirmDiscardAsync() || View != view || revision != _detailRevision)
-        {
-            return;
-        }
+        await OpenCardAsync(view, id);
+    }
 
+    private async Task<bool> OpenCardAsync(MainViewModel view, Guid id)
+    {
+        var revision = BeginDetailChange();
+        if (!await ConfirmDiscardAsync() || View != view || revision != _detailRevision
+            || _session is not { IsUnlocked: true } active || !active.Entries.Any(item => item.Id == id)) return false;
         view.Load(id);
         RevealDetail();
+        return true;
+    }
+
+    private void OnSortEntries(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || View is not { } view) return;
+        var menu = new MenuFlyout();
+        foreach (var (label, index) in MainViewModel.SortLabels.Select((label, index) => (label, index)))
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += async (_, _) =>
+            {
+                if (View != view) return;
+                view.SortBy(index);
+                try { DesktopPreferences.Save(DesktopPreferences.Current with { EntrySort = index }); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                { await Dialogs.AlertAsync(this, "无法保存排序偏好", ex.Message); }
+            };
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(button);
+    }
+
+    private void OnEntryContext(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is not Button { Tag: Guid id } button || View is not { } view ||
+            _session?.Entries.FirstOrDefault(x => x.Id == id) is not { } entry) return;
+        e.Handled = true;
+        var menu = new MenuFlyout();
+        void Add(string label, Func<Task> run)
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += async (_, _) => { if (View == view && _session?.IsUnlocked == true) await run(); };
+            menu.Items.Add(item);
+        }
+        Add("查看与编辑", () => OpenCardAsync(view, id));
+        Add(entry.Favorite ? "取消收藏" : "收藏", async () =>
+        {
+            if (await OpenCardAsync(view, id)) OnToggleFavorite(this, new RoutedEventArgs());
+        });
+        foreach (var (account, index) in entry.Accounts.Select((account, index) => (account, index)))
+        {
+            var accountId = account.Id;
+            var submenu = entry.Accounts.Count > 1 ? new MenuItem { Header = $"{index + 1}  {account.Username}" } : null;
+            void Field(string name)
+            {
+                var item = new MenuItem { Header = "复制" + name };
+                item.Click += async (_, _) => { if (View == view) await CopyCardAsync(id, accountId, name); };
+                if (submenu is null) menu.Items.Add(item);
+                else submenu.Items.Add(item);
+            }
+            if (account.Username.Length > 0) Field("用户名");
+            if (account.Password.Length > 0) Field("密码");
+            if (!string.IsNullOrEmpty(account.TotpSecret)) Field("验证码");
+            if (submenu is not null && submenu.Items.Count > 0) menu.Items.Add(submenu);
+        }
+        if (entry.Url.Length > 0) Add("复制网址", () => CopyCardAsync(id, null, "网址"));
+        if (entry.Field(FieldKeys.Host).Length > 0) Add("复制主机", () => CopyCardAsync(id, null, "主机"));
+        menu.ShowAt(button);
+    }
+
+    private async Task CopyCardAsync(Guid id, Guid? accountId, string field)
+    {
+        if (_session is not { IsUnlocked: true } session ||
+            session.Entries.FirstOrDefault(x => x.Id == id) is not { } entry) return;
+        var account = entry.Accounts.FirstOrDefault(x => x.Id == accountId);
+        var value = field switch
+        {
+            "网址" => entry.Url,
+            "主机" => entry.Field(FieldKeys.Host),
+            "用户名" => account?.Username,
+            "密码" => account?.Password,
+            "验证码" when TotpGenerator.TryGenerate(account?.TotpSecret ?? "", DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                out var code, out _) => code,
+            _ => null
+        };
+        if (await CopyAsync(value ?? "", field, field is "密码" or "验证码") && View is { } view && _session == session)
+        {
+            view.Recent.Record(id, accountId ?? entry.Accounts.FirstOrDefault()?.Id);
+            view.RefreshRecentOrder();
+        }
     }
 
     private async void OnCloseDetail(object? sender, RoutedEventArgs e) => await CloseDetailAsync();
@@ -695,7 +779,7 @@ public partial class MainWindow : Window
         }
         if (View is not null)
         {
-            View.Status = $"已复制{label}。若 30 秒后剪贴板仍是该内容，会自动清除。";
+            View.Status = $"已复制{label}。若 {DesktopPreferences.Current.ClipboardSeconds} 秒后剪贴板仍是该内容，会自动清除。";
         }
         return true;
     }

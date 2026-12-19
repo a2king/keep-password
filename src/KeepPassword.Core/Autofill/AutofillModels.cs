@@ -47,6 +47,10 @@ public sealed class AutofillCandidate
 
     public required string Name { get; init; }
 
+    public int? RecentRank { get; set; }
+
+    public bool HasTotp { get; init; }
+
     public required string Username { get; init; }
 
     public string AccountNote { get; init; } = "";
@@ -85,7 +89,7 @@ public sealed class AutofillDecision
 
     public required Guid AccountId { get; init; }
 
-    public required string ShortKey { get; init; }
+    public string? ShortKey { get; init; }
 }
 
 public interface IAutofillPrompter
@@ -93,7 +97,6 @@ public interface IAutofillPrompter
     Task<AutofillDecision?> PromptAsync(
         AutofillRequest request,
         IReadOnlyList<AutofillCandidate> matches,
-        Func<string, bool> verifyShortKey,
         CancellationToken cancellationToken);
 }
 

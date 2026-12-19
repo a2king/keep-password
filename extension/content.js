@@ -127,14 +127,28 @@ function readNewPasswordForm() {
 function applyPopupValue(message) {
   if (!popupDocumentToken || message.token !== popupDocumentToken || typeof message.value !== "string") return false;
   const otp = message.type === "popup-otp-fill";
-  const attribute = otp ? "one-time-code" : "new-password";
+  if (otp) {
+    const inputs = Array.from(document.querySelectorAll("input"));
+    const targets = inputs.filter(input => otpFields(input)[0] === input);
+    const active = document.activeElement;
+    const input = otpFields(active).length ? active : targets.length === 1 ? targets[0] : null;
+    if (!input) return false;
+    writingOtp = true;
+    try {
+      closeChooser();
+      return fillOtp(otpFields(input), input, message.value);
+    } finally {
+      writingOtp = false;
+    }
+  }
+  const attribute = "new-password";
   const fields = Array.from(document.querySelectorAll(`input[autocomplete~="${attribute}" i]`))
     .filter(input => isVisibleField(input) && !input.disabled && !input.readOnly
-      && (otp ? ["text", "tel", "number", "password"].includes(input.type) : input.type === "password"));
+      && input.type === "password");
   const target = fields.includes(document.activeElement) ? document.activeElement : fields[0];
-  if (!target || (otp && fields.length !== 1 && target !== document.activeElement)) return false;
-  const targets = otp || !target.form ? [target] : fields.filter(field => field.form === target.form);
-  if (!otp && (targets.length > 2 || targets.some(field => field.value))) return false;
+  if (!target) return false;
+  const targets = !target.form ? [target] : fields.filter(field => field.form === target.form);
+  if (targets.length > 2 || targets.some(field => field.value)) return false;
   if (targets.some(field => field.maxLength >= 0 && field.maxLength < message.value.length)) return false;
   targets.forEach(field => fill(field, message.value));
   return true;
@@ -182,7 +196,7 @@ function isIdentifier(input) {
 }
 
 function isLoginField(input) {
-  return isPassword(input) || isIdentifier(input);
+  return (isPassword(input) || isIdentifier(input)) && !otpFields(input).length;
 }
 
 function fillLogin(field, result) {
@@ -202,8 +216,87 @@ function closeChooser() {
   sendRuntime({ type: "chooser-close", probe: current.probe });
 }
 
+// Only suggest authenticator codes on the top page. A numeric field alone is ambiguous.
+function otpFields(input) {
+  if (!isTopFrame() || !(input instanceof HTMLInputElement) || !input.isConnected || input.disabled || input.readOnly
+    || !["text", "tel", "number", "password"].includes(input.type) || !isVisibleField(input)) return [];
+  const label = [input.id, input.name, input.placeholder, input.getAttribute("aria-label"),
+    ...(Array.from(input.labels || [], label => label.textContent))].join(" ");
+  const auto = input.getAttribute("autocomplete") || "";
+  if (/username|current-password|new-password|cc-/i.test(auto)) return [];
+  const group = input.maxLength === 1;
+  const scope = input.closest?.('[role="group"],fieldset,form') || input.parentElement;
+  const context = (scope?.textContent || "").slice(0, 1000);
+  const excluded = /短信|手机验证码|邮箱|邮件|图形|图片验证码|captcha|sms|e-?mail|text message|sent to your phone/i;
+  const authenticator = /身份验证器|验证器应用|动态口令|动态验证码|authenticator|totp/i;
+  if (excluded.test(label) || (excluded.test(context) && !authenticator.test(label + " " + context))) return [];
+  const marked = /\bone-time-code\b/i.test(auto) || /(?:^|[^a-z])(?:otp|2fa|mfa|totp)(?:code|[^a-z]|$)/i.test(label)
+    || authenticator.test(label);
+  const markedGroup = group && scope?.querySelector('input[maxlength="1"][autocomplete~="one-time-code" i]');
+  const contextual = authenticator.test(context) && (group || input.maxLength === 6 || /code|验证码/i.test(label));
+  if (!marked && !markedGroup && !contextual) return [];
+  if (!group) return [input];
+  if (!scope) return [];
+  const fields = Array.from(scope.querySelectorAll("input")).filter(field =>
+    field.maxLength === 1 && field.isConnected && !field.disabled && !field.readOnly &&
+    ["text", "tel", "number", "password"].includes(field.type) && isVisibleField(field));
+  return fields.length === 6 && fields.includes(input) ? fields : [];
+}
+
+function sameOtpFields(fields, input) {
+  const current = otpFields(input);
+  return current.length === fields.length && fields.every((field, i) => field === current[i] && !field.value);
+}
+
+function fillOtp(fields, input, code) {
+  if (!fields.length || !/^\d{6,8}$/.test(code) || !sameOtpFields(fields, input)) return false;
+  if (fields.length === 1 && (input.maxLength < 0 || input.maxLength >= code.length)) {
+    fill(input, code);
+    return true;
+  }
+  if (fields.length !== code.length) return false;
+  return fields.every((field, i) => {
+    if (!field.isConnected || field.value || field.disabled || field.readOnly || !isVisibleField(field)) return false;
+    fill(field, code[i]);
+    return true;
+  });
+}
+
+const promptedOtp = new WeakSet();
+let writingOtp = false;
+function promptOtp(input, fields) {
+  if (writingOtp || fields.some(field => field.value) || chooser?.otp?.includes(input)) return;
+  closeChooser();
+  fields.forEach(field => promptedOtp.add(field));
+  const version = ++focusVersion;
+  const url = location.href;
+  fetchCandidates(result => {
+    if (version !== focusVersion || url !== location.href || !cacheable(result) || !sameOtpFields(fields, input)) return;
+    const matches = result.candidates.filter(item => item.hasTotp === true);
+    if (matches.length) showCandidates(matches, input, fields);
+  });
+}
+
+function scanOtp() {
+  if (runtimeInvalidated || chooser || !document.querySelectorAll) return;
+  for (const input of document.querySelectorAll("input")) {
+    if (promptedOtp.has(input) || input.value) continue;
+    const fields = otpFields(input);
+    if (fields.length) {
+      promptOtp(input, fields);
+      return;
+    }
+  }
+}
+
 function rememberPassword(input, automatic = true) {
-  if (runtimeInvalidated || !isLoginField(input)) return;
+  if (writingOtp || runtimeInvalidated) return;
+  const fields = otpFields(input);
+  if (fields.length) {
+    if (automatic) promptOtp(input, fields);
+    return;
+  }
+  if (!isLoginField(input)) return;
   focused = input;
   focusVersion += 1;
   if (!automatic || Date.now() < suppressFocusUntil) return;
@@ -217,13 +310,13 @@ function usernameFor(password) {
   const form = password.form;
   const scope = form || password.parentElement || document;
   const preferred = scope.querySelector('input[autocomplete="username"], input[type="email"], input[name="username"], input[name="user"], input[name="login"]');
-  if (preferred && preferred !== password && !preferred.disabled && !preferred.readOnly) return preferred;
+  if (preferred && preferred !== password && !preferred.disabled && !preferred.readOnly && !otpFields(preferred).length) return preferred;
   const inputs = Array.from((form || document).querySelectorAll("input"));
   const index = inputs.indexOf(password);
   for (let i = index - 1; i >= 0; i -= 1) {
     const input = inputs[i];
     const type = (input.getAttribute("type") || "text").toLowerCase();
-    if ((type === "text" || type === "email" || type === "tel") && !input.disabled && !input.readOnly) return input;
+    if ((type === "text" || type === "email" || type === "tel") && !input.disabled && !input.readOnly && !otpFields(input).length) return input;
   }
   return null;
 }
@@ -488,18 +581,18 @@ if (typeof window !== "undefined" && window.addEventListener) {
   });
 }
 
-function showCandidates(candidates, password) {
+function showCandidates(candidates, password, otp = null) {
   closeChooser();
   if (runtimeInvalidated || !Array.isArray(candidates) || candidates.length === 0 || !password || !password.isConnected) return;
   const probe = randomId();
   const pageUrl = typeof location !== "undefined" ? location.href : "";
-  chooser = { probe, password, version: focusVersion, url: pageUrl };
+  chooser = { probe, password, otp, version: focusVersion, url: pageUrl };
   const sorted = sortCandidatesByAddress(candidates, pageUrl).map((item) => ({
     id: item.id, accountId: item.accountId, name: item.name, username: item.username, domain: item.domain, website: item.website
   }));
   sendRuntime({
     type: "chooser-open", probe, candidates: sorted,
-    mode: isPassword(password) ? "password" : "username", title: document.title
+    mode: otp ? "otp" : isPassword(password) ? "password" : "username", title: document.title
   }, (reply) => {
     if (!chooser || chooser.probe !== probe) return;
     // 顶层页面挂不上（没有内容脚本、frameset 页面等）时，后台让我们在密码框所在的 frame 里显示。
@@ -527,6 +620,20 @@ function receiveFill(message) {
       return { type: "error", message: "候选框已关闭，请重新点击密码框。" };
     }
     const { password, version, url } = chooser;
+    if (chooser.otp) {
+      writingOtp = true;
+      try {
+        if (version !== focusVersion || location.href !== url || typeof message.code !== "string"
+          || !fillOtp(chooser.otp, password, message.code))
+          return { type: "error", message: "验证码输入框已变化或不匹配，请重新点击。" };
+        chooser = null;
+        if (mounted?.probe === message.probe) unmountChooser();
+        return { type: "filled" };
+      } finally {
+        writingOtp = false;
+        message.code = "";
+      }
+    }
     if (version !== focusVersion || location.href !== url || !isLoginField(password) || focused !== password) {
       return { type: "error", message: "登录页面或输入框已变化，请重新点击。" };
     }
@@ -535,6 +642,7 @@ function receiveFill(message) {
     chooser = null;
     if (mounted && mounted.probe === message.probe) unmountChooser();
     showStatus({ type: "filled" });
+    scheduleOtpScan();
     return { type: "filled" };
   } catch (_error) {
     return { type: "error", message: "网页不允许填入当前输入框，请刷新网页后重试。" };
@@ -685,6 +793,7 @@ function requestCandidates(password, automatic, sendResponse) {
 document.addEventListener("focusin", (event) => rememberPassword(event.target, event.isTrusted !== false), true);
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
+  focusVersion++;
   closeChooser();
   closeMounted();
 }, true);
@@ -697,7 +806,7 @@ document.addEventListener("pointerdown", (event) => {
 document.addEventListener("click", (event) => {
   if (runtimeInvalidated) return;
   const target = event.target;
-  if (!chooser && event.isTrusted !== false && target === document.activeElement && isLoginField(target)) {
+  if (!chooser && event.isTrusted !== false && target === document.activeElement && (isLoginField(target) || otpFields(target).length)) {
     rememberPassword(target, true);
   }
 }, true);
@@ -705,6 +814,22 @@ function initializeLoginFields() {
   if (runtimeInvalidated) return;
   if (document.activeElement && !focused) rememberPassword(document.activeElement);
   prefetchCandidates();
+  scheduleOtpScan();
+}
+
+// Check delayed forms briefly after login or navigation, without watching page mutations.
+let otpScanTimer;
+function scheduleOtpScan() {
+  if (!isTopFrame() || !document.querySelectorAll) return;
+  clearTimeout(otpScanTimer);
+  const delays = [200, 600, 1500, 3000];
+  function check() {
+    if (runtimeInvalidated) return;
+    if (chooser && (!chooser.password.isConnected || chooser.url !== location.href)) closeChooser();
+    scanOtp();
+    if (delays.length) otpScanTimer = setTimeout(check, delays.shift());
+  }
+  check();
 }
 
 function receiveRuntimeMessage(message, _sender, sendResponse) {
@@ -767,11 +892,13 @@ if (document.readyState === "loading") {
 
 if (typeof window !== "undefined" && isTopFrame() && typeof document.querySelector === "function") {
   document.addEventListener("submit", observeRegistrationSubmit, true);
+  document.addEventListener("submit", scheduleOtpScan, true);
   if (document.readyState === "complete") reportRegistrationDestination();
   else window.addEventListener("load", reportRegistrationDestination, { once: true });
   if (window.navigation) {
     let destinationTimer;
     window.navigation.addEventListener("navigatesuccess", () => {
+      scheduleOtpScan();
       clearTimeout(destinationTimer);
       destinationTimer = setTimeout(reportRegistrationDestination, 500);
     });

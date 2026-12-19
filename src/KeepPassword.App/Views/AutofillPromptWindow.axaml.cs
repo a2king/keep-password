@@ -7,7 +7,6 @@ namespace KeepPassword.App.Views;
 
 public partial class AutofillPromptWindow : Window
 {
-    private readonly Func<string, bool>? _verifyShortKey;
     private IReadOnlyList<AutofillCandidate> _matches = [];
 
     public AutofillDecision? Decision { get; private set; }
@@ -18,10 +17,9 @@ public partial class AutofillPromptWindow : Window
         Motion.AttachWindow(this);
     }
 
-    public AutofillPromptWindow(AutofillRequest request, IReadOnlyList<AutofillCandidate> matches, Func<string, bool> verifyShortKey)
+    public AutofillPromptWindow(AutofillRequest request, IReadOnlyList<AutofillCandidate> matches)
         : this()
     {
-        _verifyShortKey = verifyShortKey;
         _matches = matches;
         var desktop = request.Origin == AutofillOrigin.WindowsApplication;
         var context = string.IsNullOrWhiteSpace(request.Url) ? request.WindowTitle : request.Url;
@@ -33,8 +31,8 @@ public partial class AutofillPromptWindow : Window
             ? "目标程序：" + (request.TargetProcess ?? "未知程序") + (request.PasswordOnly ? "；本次仅填密码。" : "；本次填入用户名和密码。")
             : "目标站点：" + site + process;
         GuidanceText.Text = desktop
-            ? "程序窗口无法验证服务地址。请自行核对当前连接或登录页面，选择账号并输入短密钥。"
-            : "确认目标与条目来源一致后输入短密钥以授权填入。";
+            ? "程序窗口无法验证服务地址。请自行核对当前连接或登录页面，选择账号并确认填入。"
+            : "请核对目标网站和所选账号后确认填入。";
         SearchBox.TextChanged += (_, _) => FilterMatches();
         MatchList.ItemsSource = _matches;
         MatchList.SelectionChanged += (_, _) => UpdateEntry(request);
@@ -87,27 +85,13 @@ public partial class AutofillPromptWindow : Window
 
     private void OnFill(object? sender, RoutedEventArgs e)
     {
-        if (_verifyShortKey is null)
-        {
-            Close();
-            return;
-        }
-
         if (MatchList.SelectedItem is not AutofillCandidate selected)
         {
             ShowError("请选择一条记录。");
             return;
         }
 
-        var shortKey = ShortKeyBox.Text ?? "";
-        if (!_verifyShortKey(shortKey))
-        {
-            ShowError("短密钥不正确。");
-            ShortKeyBox.Text = "";
-            return;
-        }
-
-        Decision = new AutofillDecision { EntryId = selected.Id, AccountId = selected.AccountId, ShortKey = shortKey };
+        Decision = new AutofillDecision { EntryId = selected.Id, AccountId = selected.AccountId };
         Close();
     }
 

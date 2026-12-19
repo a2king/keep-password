@@ -65,7 +65,7 @@ function showResult(tabId, response) {
   chrome.action.setBadgeText({ tabId, text: response && response.type === "candidates" ? "…" : success ? "OK" : "!" });
   chrome.action.setBadgeBackgroundColor({ tabId, color: success ? "#287b46" : "#b44335" });
   const title = response && response.type === "candidates"
-    ? "请选择账号并输入短密钥授权填入。"
+    ? "请选择要填入的账号。"
     : message;
   chrome.action.setTitle({ tabId, title: `Keep Password：${title}` });
 }
@@ -94,7 +94,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return true;
   }
-  if (!message || !["discover", "discover-candidates", "fill-candidate"].includes(message.type)) {
+  if (!message || !["discover", "discover-candidates"].includes(message.type)) {
     return false;
   }
 
@@ -118,7 +118,7 @@ function handlePopup(message, reply) {
     sendNative({ type: "browser-spaces", shortKey: message.shortKey }, reply);
     return true;
   }
-  if (!["popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read",
+  if (!["popup-copy", "popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read",
     "popup-registration", "popup-registration-dismiss", "popup-registration-save"].includes(operation)) return false;
   chrome.tabs.query({ active: true, currentWindow: true }, async ([tab]) => {
     if (operation.startsWith("popup-registration")) {
@@ -149,8 +149,8 @@ function handlePopup(message, reply) {
         reply({ type: "ready" });
         return;
       }
-      if (draft.saving || typeof message.shortKey !== "string" || !message.shortKey) {
-        reply({ type: "error", message: "请填写短密钥，或等待当前保存完成。" });
+      if (draft.saving) {
+        reply({ type: "error", message: "请等待当前保存完成。" });
         return;
       }
       draft.saving = true;
@@ -176,6 +176,17 @@ function handlePopup(message, reply) {
     }
     if (operation !== "popup-list" && message.url !== url) {
       reply({ type: "error", message: "页面已变化，请重新打开插件。" });
+      return;
+    }
+    if (operation === "popup-copy") {
+      if (!["username", "password", "otp"].includes(message.field) || !message.entryId || !message.accountId) {
+        reply({ type: "error", message: "请选择可复制的账号字段。" });
+        return;
+      }
+      sendNative({ type: "copy-" + message.field, url, entryId: message.entryId, accountId: message.accountId }, result => {
+        if (result?.type === "copied" || result?.type === "locked") reply({ type: result.type });
+        else reply({ type: "error", message: result?.message || "复制失败，请确认桌面端已更新。" });
+      });
       return;
     }
     if (operation === "popup-read") {
@@ -359,12 +370,18 @@ function requestFill(tabId, automatic = false) {
   });
 }
 
+const otpKey = tabId => `recent-login-${tabId}`;
 chrome.tabs.onRemoved.addListener((tabId) => {
+  chrome.storage.session.remove(otpKey(tabId));
   clearRegistration(tabId);
   chrome.storage.session.remove(focusKey(tabId));
   endTabSessions(tabId);
 });
 chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.url) chrome.storage.session.get(otpKey(tabId), stored => {
+    const prior = stored[otpKey(tabId)];
+    if (prior && prior.origin !== webAddress(change.url)?.origin) chrome.storage.session.remove(otpKey(tabId));
+  });
   const draft = registrationDrafts.get(tabId);
   if (draft && change.url && (webAddress(change.url)?.origin !== draft.source.origin
     || (draft.readyUrl && change.url !== draft.readyUrl))) clearRegistration(tabId);
@@ -485,7 +502,7 @@ function openSession(sessions, probe, message, sender, sendResponse) {
   }
   const session = {
     tabId, frameId: sender.frameId, documentId: sender.documentId, url: sender.url,
-    title: String(message.title || ""), mode: message.mode === "username" ? "username" : "password",
+    title: String(message.title || ""), mode: ["otp", "username"].includes(message.mode) ? message.mode : "password",
     candidates: cleanCandidates(message.candidates), nonce: randomToken()
   };
   sessions[probe] = session;
@@ -555,6 +572,14 @@ function findByNonce(sessions, nonce, tabId) {
   return null;
 }
 
+function recentLogin(session, done) {
+  if (session.mode !== "otp" || session.frameId !== 0) return done(null);
+  chrome.storage.session.get(otpKey(session.tabId), stored => {
+    const prior = stored[otpKey(session.tabId)];
+    done(prior && prior.expires > Date.now() && prior.origin === webAddress(session.url)?.origin ? prior : null);
+  });
+}
+
 function submitFill(probe, session, message, port) {
   const candidate = session.candidates.find((item) => item.id === message.entryId && item.accountId === message.accountId);
   if (!candidate) {
@@ -562,21 +587,36 @@ function submitFill(probe, session, message, port) {
     return;
   }
   // 地址取自会话：是密码框所在 frame 打开候选框时浏览器报告的地址，而不是候选框页面自己说的。
+  const otp = session.mode === "otp";
   sendNative({
-    type: "fill-candidate", url: session.url, title: session.title,
+    type: otp ? "fill-otp" : "fill-candidate", url: session.url, title: session.title,
     entryId: candidate.id, accountId: candidate.accountId, shortKey: String(message.shortKey || "")
   }, (result) => {
-    if (!result || result.type !== "fill") {
+    if (chooserSessions[probe] !== session || chooserPorts.get(probe) !== port) return;
+    if (result?.type === "locked") {
+      port.postMessage({ type: "locked" });
+      return;
+    }
+    if (!result || result.type !== (otp ? "otp" : "fill")) {
       port.postMessage({ type: "error", message: (result && result.message) || "无法完成填充。" });
       return;
     }
-    const fill = { type: "chooser-fill", probe, username: result.username || "", password: result.password || "" };
+    const fill = otp ? { type: "chooser-fill", probe, code: result.code }
+      : { type: "chooser-fill", probe, username: result.username || "", password: result.password || "" };
     result.username = "";
     result.password = "";
+    result.code = "";
     tellFrame(session.tabId, frameTarget(session), fill, (reply) => {
+      if (otp) fill.code = "";
       fill.username = "";
       fill.password = "";
       if (reply && reply.type === "filled") {
+        if (session.mode === "password" && session.frameId === 0 && chooserSessions[probe] === session) {
+          chrome.storage.session.set({ [otpKey(session.tabId)]: {
+            id: candidate.id, accountId: candidate.accountId, origin: webAddress(session.url).origin,
+            expires: Date.now() + 180000
+          } });
+        }
         endSession(probe, { skipFrame: session.frameId });
       } else {
         port.postMessage({ type: "error", message: (reply && reply.message) || "登录页面或输入框已变化，请重新点击。" });
@@ -607,7 +647,13 @@ chrome.runtime.onConnect.addListener((port) => {
         probe = found;
         chooserPorts.set(probe, port);
         const session = sessions[probe];
-        port.postMessage({ type: "init", candidates: session.candidates, mode: session.mode });
+        recentLogin(session, prior => {
+          if (chooserPorts.get(probe) !== port) return;
+          const candidates = session.candidates.map(item => prior && item.id === prior.id && item.accountId === prior.accountId
+            ? { ...item, recentLogin: true } : item);
+          candidates.sort((a, b) => Number(!!b.recentLogin) - Number(!!a.recentLogin));
+          port.postMessage({ type: "init", candidates, mode: session.mode });
+        });
         return;
       }
       const session = probe && sessions[probe];

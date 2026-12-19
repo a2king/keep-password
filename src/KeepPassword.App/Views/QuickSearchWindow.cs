@@ -13,12 +13,15 @@ namespace KeepPassword.App.Views;
 
 public sealed partial class QuickSearchWindow : Window
 {
-    private const string KeyboardHint = "↑ ↓ 选择账号 · Tab 切换按钮 · Esc 关闭";
-    private const double ResultRowHeight = 52;
+    private const string KeyboardHint = "↑ ↓ 选择    Ctrl+U 用户名    Ctrl+P 密码    Ctrl+T 验证码    Ctrl+K 操作";
+    private const double ResultRowHeight = 58;
+    private RecentUsage? _recent;
+    private bool _showRecent;
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(65) };
     private IReadOnlyList<QuickSearchIndex>? _index;
     private Func<string, Func<VaultSession, object?>, Task<object?>>? _authorize;
     private CopyAction? _pendingAction;
+    private bool _unlocked;
     private bool _busy;
     internal bool IsAuthorizing => _busy && AuthorizationPanel.IsVisible;
     private int _toastVersion;
@@ -29,8 +32,16 @@ public sealed partial class QuickSearchWindow : Window
     public QuickSearchWindow() => InitializeComponent();
 
     public QuickSearchWindow(VaultSession session) : this(QuickSearchIndex.Capture(session.Entries, includeNotes: true),
-        (key, read) => Task.FromResult(session.VerifyShortKey(key) ? read(session) : throw new UnlockFailedException("短密钥不正确。")))
-    { UnlockSearchButton.IsVisible = false; }
+        (_, read) => Task.FromResult(session.IsUnlocked ? read(session) : throw new InvalidOperationException("保险库已锁定。")))
+    { AttachSession(session); }
+
+    internal void AttachSession(VaultSession session)
+    {
+        _unlocked = true;
+        _recent = RecentUsage.For(session);
+        RecentButton.IsVisible = true;
+        UnlockSearchButton.IsVisible = false;
+    }
 
     internal QuickSearchWindow(IReadOnlyList<QuickSearchIndex>? index, Func<string, Func<VaultSession, object?>, Task<object?>> authorize) : this()
     {
@@ -38,7 +49,11 @@ public sealed partial class QuickSearchWindow : Window
         _authorize = authorize;
         UnlockSearchButton.IsVisible = true;
         Motion.AttachWindow(this);
-        SearchBox.TextChanged += (_, _) => ScheduleSearch();
+        SearchBox.TextChanged += (_, _) =>
+        {
+            _showRecent = false;
+            ScheduleSearch();
+        };
         _searchTimer.Tick += async (_, _) => await RefreshResultsAsync();
         ResultsList.SelectionChanged += (_, _) =>
         {
@@ -75,11 +90,28 @@ public sealed partial class QuickSearchWindow : Window
         index.OrderByDescending(row => row.Entry.Favorite)
             .ThenBy(row => row.Entry.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
+    private void OnRecent(object? sender, RoutedEventArgs e)
+    {
+        if (_busy || !_unlocked || AuthorizationPanel.IsVisible) return;
+        HideCopyToast();
+        _showRecent = !_showRecent;
+        ScheduleSearch();
+        SearchBox.Focus();
+    }
+
+    private void OnClearRecent(object? sender, RoutedEventArgs e)
+    {
+        _recent?.Clear();
+        ScheduleSearch();
+    }
+
     private void ScheduleSearch()
     {
         _searchVersion++;
         _searchTimer.Stop();
-        SearchResults.IsVisible = !string.IsNullOrWhiteSpace(SearchBox.Text);
+        RecentButton.Content = _showRecent ? "返回搜索" : "最近使用";
+        ClearRecent.IsVisible = _showRecent;
+        SearchResults.IsVisible = _showRecent || !string.IsNullOrWhiteSpace(SearchBox.Text);
         _searchPending = SearchResults.IsVisible && _index is not null;
         if (!_searchPending)
         {
@@ -98,13 +130,9 @@ public sealed partial class QuickSearchWindow : Window
         if (!_searchPending || _index is not { } index) return;
         var version = _searchVersion;
         var query = SearchBox.Text;
-        var results = await Task.Run(() =>
-        {
-            var matches = EntrySearch.CreateMatcher(query);
-            return index.Where(row => matches(row.Entry)).SelectMany(row => row.Entry.Accounts.Count == 0
-                ? [BuildResult(row, null)]
-                : row.Entry.Accounts.Select(account => BuildResult(row, account))).Take(100).ToArray();
-        });
+        var history = _recent?.Snapshot() ?? [];
+        var recentOnly = _showRecent;
+        var results = await Task.Run(() => Search(index, query ?? "", recentOnly, history));
         if (version != _searchVersion || !IsVisible || query != SearchBox.Text) return;
         _searchPending = false;
         _displayedQuery = query;
@@ -113,7 +141,33 @@ public sealed partial class QuickSearchWindow : Window
         ResultsList.ItemsSource = results;
         ResultsList.IsVisible = ResultsList.ItemCount > 0;
         ResultsList.SelectedIndex = ResultsList.IsVisible ? 0 : -1;
-        ShowStatus(ResultsList.IsVisible ? KeyboardHint : "没有匹配的条目");
+        ShowStatus(recentOnly ? (results.Length == 0 ? "还没有使用记录" : $"最近使用 · {results.Length} 个账号")
+            : ResultsList.IsVisible ? KeyboardHint : "没有匹配的账号，试试名称、网址或标签");
+    }
+
+    internal static QuickSearchResult[] Search(IReadOnlyList<QuickSearchIndex> index, string query,
+        bool recentOnly, (Guid Entry, Guid Account)[] history)
+    {
+        var needle = query.Trim();
+        var matches = EntrySearch.CreateAccountMatcher(needle);
+        int Score(string text) => text.Equals(needle, StringComparison.OrdinalIgnoreCase) ? 0
+            : text.StartsWith(needle, StringComparison.OrdinalIgnoreCase) ? 1
+            : text.Contains(needle, StringComparison.OrdinalIgnoreCase) ? 2 : 3;
+        var rows = new List<(QuickSearchIndex Row, VaultAccount? Account, int Score, int Rank)>();
+        foreach (var row in index)
+        {
+            var entry = row.Entry;
+            foreach (var account in entry.Accounts.Cast<VaultAccount?>().DefaultIfEmpty())
+            {
+                if (!recentOnly && !matches(entry, account)) continue;
+                var rank = Array.IndexOf(history, (entry.Id, account?.Id ?? Guid.Empty));
+                if (recentOnly && rank < 0) continue;
+                var score = recentOnly ? 0 : Math.Min(Score(entry.Name), Score(account?.Username ?? ""));
+                rows.Add((row, account, score, rank < 0 ? int.MaxValue : rank));
+            }
+        }
+        return rows.OrderBy(r => r.Score).ThenBy(r => r.Rank).Take(100)
+            .Select(r => BuildResult(r.Row, r.Account)).ToArray();
     }
 
     private static QuickSearchResult BuildResult(QuickSearchIndex index, VaultAccount? account)
@@ -179,8 +233,13 @@ public sealed partial class QuickSearchWindow : Window
     private void OnMoreActions(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: QuickSearchResult row } button || _busy || _searchPending) return;
+        ShowActions(button, row, row.MoreActions);
+    }
+
+    private void ShowActions(Control button, QuickSearchResult row, IEnumerable<CopyAction> actions)
+    {
         var menu = new MenuFlyout();
-        foreach (var action in row.MoreActions)
+        foreach (var action in actions)
         {
             var item = new MenuItem { Header = action.Label };
             item.Click += (_, _) =>
@@ -262,6 +321,21 @@ public sealed partial class QuickSearchWindow : Window
             if (AuthorizationPanel.IsVisible) CancelAuthorization();
             else Close();
         }
+        else if (!_busy && !AuthorizationPanel.IsVisible && e.KeyModifiers == KeyModifiers.Control
+                 && e.Key is Key.U or Key.P or Key.T or Key.K or Key.R)
+        {
+            e.Handled = true;
+            if (e.Key == Key.R) { OnRecent(null, e); return; }
+            if (_searchPending || ResultsList.SelectedItem is not QuickSearchResult selected) return;
+            if (e.Key == Key.K)
+            {
+                ShowActions(ResultsList.ContainerFromIndex(ResultsList.SelectedIndex) ?? SearchBox, selected, selected.Actions);
+                return;
+            }
+            var label = e.Key switch { Key.U => "复制用户名", Key.P => "复制密码", _ => "复制验证码" };
+            if (selected.Actions.FirstOrDefault(a => a.Label == label) is { } copy) _ = ChooseActionAsync(copy);
+            else ShowStatus("当前账号不支持" + label);
+        }
         else if (!_searchPending && SearchBox.IsFocused && (e.Key is Key.Up or Key.Down) && ResultsList.ItemCount > 0)
         {
             e.Handled = true;
@@ -291,8 +365,13 @@ public sealed partial class QuickSearchWindow : Window
         if (_busy || _searchPending || _displayedQuery != SearchBox.Text || _authorize is null) return Task.CompletedTask;
         HideCopyToast();
         ResetAuthorization();
-        if (action.ReadSecret is null) return CopyAsync(action.PublicValue, sensitive: false);
+        if (action.ReadSecret is null) return CopyAsync(action.PublicValue, action);
 
+        if (_unlocked)
+        {
+            _pendingAction = action;
+            return ConfirmCopyAsync();
+        }
         ShowAuthorization(action);
         return Task.CompletedTask;
     }
@@ -302,7 +381,8 @@ public sealed partial class QuickSearchWindow : Window
         if (_busy || _authorize is not { } authorize) return;
         var action = _pendingAction;
         var loadIndex = action is null;
-        if (string.IsNullOrEmpty(ShortKeyBox.Text))
+        var unlocking = !_unlocked;
+        if (unlocking && string.IsNullOrEmpty(ShortKeyBox.Text))
         {
             ShowStatus("请输入短密钥。", error: true);
             ShortKeyBox.Focus();
@@ -310,7 +390,7 @@ public sealed partial class QuickSearchWindow : Window
         }
         if (!loadIndex && action?.ReadSecret is null) return;
 
-        var shortKey = ShortKeyBox.Text;
+        var shortKey = ShortKeyBox.Text ?? "";
         ShortKeyBox.Text = "";
         _busy = true;
         AuthorizationError.IsVisible = false;
@@ -321,8 +401,9 @@ public sealed partial class QuickSearchWindow : Window
             var result = await authorize(shortKey, session => loadIndex
                 ? QuickSearchIndex.Capture(session.Entries, includeNotes: true)
                 : action!.ReadSecret!(session));
+            _unlocked = true;
             UnlockSearchButton.IsVisible = false;
-            if (!IsVisible || !AuthorizationPanel.IsVisible || _pendingAction != action) return;
+            if (!IsVisible || (unlocking && !AuthorizationPanel.IsVisible) || _pendingAction != action) return;
             if (result is IReadOnlyList<QuickSearchIndex> index)
             {
                 _index = SortIndex(index);
@@ -332,7 +413,7 @@ public sealed partial class QuickSearchWindow : Window
             }
             else
             {
-                await CopyAsync(result as string, sensitive: true);
+                await CopyAsync(result as string, action!);
             }
         }
         catch (UnlockFailedException)
@@ -356,7 +437,7 @@ public sealed partial class QuickSearchWindow : Window
         }
     }
 
-    private async Task CopyAsync(string? value, bool sensitive)
+    private async Task CopyAsync(string? value, CopyAction action)
     {
         if (string.IsNullOrEmpty(value))
         {
@@ -366,11 +447,23 @@ public sealed partial class QuickSearchWindow : Window
         _busy = true;
         try
         {
-            if (await ClipboardService.CopyAsync(this, value, sensitive))
+            var row = ResultsList.SelectedItem as QuickSearchResult;
+            if (await ClipboardService.CopyAsync(this, value, action.ReadSecret is not null))
             {
                 if (!IsVisible) return;
+                if (row is not null && _unlocked) _recent?.Record(row.Entry.Id, row.Account?.Id);
                 ResetAuthorization();
+                switch (DesktopPreferences.Current.AfterQuickCopy)
+                {
+                    case 2: Close(); return;
+                    case 1:
+                        _showRecent = false;
+                        SearchBox.Text = "";
+                        ScheduleSearch();
+                        break;
+                }
                 SearchBox.Focus();
+                CopiedLabel.Text = action.ShortLabel.Length <= 6 ? action.ShortLabel + "已复制" : "复制成功";
                 _ = ShowCopyToastAsync();
             }
             else ShowStatus("复制失败，请重试。", error: true);
@@ -408,6 +501,10 @@ internal sealed record CopyAction(string Label, string? PublicValue, Func<VaultS
 
 internal sealed class QuickSearchResult(QuickSearchIndex index, VaultAccount? account, List<CopyAction> actions)
 {
+    public Avalonia.Media.IImage? Logo => EntryIcons.Logo(Entry);
+    public bool HasLogo => Logo is not null;
+    public string Badge => EntryIcons.Badge(Entry);
+    public IReadOnlyList<CopyAction> Actions => actions;
     public IReadOnlyList<CopyAction> InlineActions { get; } = actions.TakeWhile(action => action.ShortLabel.Length <= 5).Take(3).ToArray();
     public IEnumerable<CopyAction> MoreActions => actions.Skip(InlineActions.Count);
     public bool HasMoreActions => InlineActions.Count < actions.Count;

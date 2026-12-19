@@ -25,6 +25,10 @@ async function request(type, values = {}) {
   updateControls();
   try {
     const result = await chrome.runtime.sendMessage({ type, url, ...values });
+    if (result?.type === "locked") {
+      byId("connection").hidden = true;
+      if (mode) byId("keyField").hidden = false;
+    }
     if (!result || ["error", "locked", "cancelled"].includes(result.type)) {
       status(result?.message || (result?.type === "locked" ? "保险库已锁定，请重新解锁。" : "请检查桌面端连接。"), true);
     }
@@ -35,13 +39,43 @@ async function request(type, values = {}) {
   } finally {
     busy = false;
     updateControls();
+    if (mode && !byId("keyField").hidden) shortKey.focus();
   }
 }
 
 function accountRow(account) {
-  const row = byId("accountTemplate").content.firstElementChild.cloneNode(true);
+  const record = byId("accountTemplate").content.firstElementChild.cloneNode(true);
+  const row = record.querySelector(".account");
   const name = account.username || account.name || "未命名账号";
   const details = [account.website || account.domain, account.name !== name && account.name].filter(Boolean).join(" · ");
+  const avatar = row.querySelector(".avatar");
+  const host = account.domain || new URL(url).hostname;
+  avatar.textContent = host.replace(/^www[.]/, "").slice(0, 2).toUpperCase();
+  const icon = new Image();
+  const favicon = new URL(chrome.runtime.getURL("/_favicon/"));
+  favicon.searchParams.set("pageUrl", new URL(url).origin + "/");
+  favicon.searchParams.set("size", "32");
+  icon.onload = () => avatar.replaceChildren(icon);
+  icon.src = favicon.href;
+  row.querySelector(".recent").hidden = account.recentRank == null;
+  record.dataset.search = [name, ...details].join(" ").toLowerCase();
+  for (const button of record.querySelectorAll("[data-field]")) {
+    const field = button.dataset.field;
+    button.hidden = (field === "otp" && !account.hasTotp) || (field === "username" && !account.username);
+    const label = button.textContent.replace(/^复制/, "");
+    button.title = "复制" + label;
+    button.setAttribute("aria-label", "复制" + name + "的" + label);
+    button.onclick = async () => {
+      const result = await request("popup-copy", { field, entryId: account.id, accountId: account.accountId });
+      if (result?.type === "locked") {
+        await initializePopup();
+        return;
+      }
+      if (result?.type !== "copied") return;
+      row.querySelector(".recent").hidden = false;
+      status(label + "已复制" + (field === "username" ? "" : "，稍后自动清除"));
+    };
+  }
   row.querySelector("b").textContent = name;
   row.querySelector(".detail").textContent = details;
   row.title = [name, details].filter(Boolean).join(" · ");
@@ -52,13 +86,25 @@ function accountRow(account) {
     selected = expand ? account : null;
     tools.hidden = !expand;
     if (expand) {
-      row.after(tools);
+      byId("otp").hidden = account.hasTotp === false;
+      record.append(tools);
       tools.scrollIntoView({ block: "nearest" });
     }
     status("");
   });
-  return row;
+  return record;
 }
+
+byId("filter").addEventListener("input", event => {
+  const query = event.target.value.trim().toLowerCase();
+  let visible = 0;
+  for (const record of byId("list").children) {
+    record.hidden = !record.dataset.search.includes(query);
+    if (!record.hidden) visible++;
+  }
+  byId("noResults").hidden = visible > 0;
+  byId("fill").hidden = !visible;
+});
 
 async function loadAccounts() {
   byId("retry").hidden = true;
@@ -79,7 +125,11 @@ async function loadAccounts() {
     byId("retry").hidden = false;
     return false;
   }
-  const candidates = result.candidates || [];
+  const candidates = (result.candidates || []).sort((a, b) => (a.recentRank ?? Infinity) - (b.recentRank ?? Infinity));
+  byId("count").textContent = String(candidates.length);
+  byId("filter").value = "";
+  byId("filter").hidden = candidates.length < 3;
+  byId("noResults").hidden = true;
   selected = null;
   tools.hidden = true;
   byId("home").append(tools);
@@ -110,6 +160,7 @@ function showForm(next) {
   const otp = mode === "otp";
   const signup = mode === "registration";
   controls.reset();
+  byId("keyField").hidden = true;
   status("");
   byId("home").hidden = !!mode;
   controls.hidden = !mode;
@@ -125,7 +176,7 @@ function showForm(next) {
   toggleSpace(false);
   byId("passwordField").hidden = byId("passwordTools").hidden = otp || signup;
   updateControls();
-  (creating ? byId("username") : otp || signup ? shortKey : password).focus();
+  (creating ? byId("username") : otp || signup ? byId("save") : password).focus();
 }
 
 async function finishRegistration(message) {
@@ -185,12 +236,12 @@ controls.onsubmit = async event => {
     password.focus();
     return;
   }
-  if (!shortKey.value) {
+  if (!byId("keyField").hidden && !shortKey.value) {
     status("请填写短密钥。", true);
     shortKey.focus();
     return;
   }
-  const values = { shortKey: shortKey.value };
+  const values = byId("keyField").hidden ? {} : { shortKey: shortKey.value };
   if (mode === "create" || mode === "registration") {
     const adding = !byId("newSpace").hidden;
     values.space = adding ? byId("newSpace").value.trim().replace(/\s+/g, " ") : byId("space").value;
@@ -248,6 +299,7 @@ async function initializePopup(key) {
     byId("unlockKey").focus();
     return false;
   }
+  byId("connection").hidden = false;
   byId("unlock").hidden = true;
   byId("space").replaceChildren(new Option("不指定空间", ""), ...result.spaces.map(name => new Option(name, name)));
   if (!registration) return loadAccounts();

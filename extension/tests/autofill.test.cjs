@@ -12,7 +12,7 @@ function event() {
   return { listeners: [], addListener(callback) { this.listeners.push(callback); } };
 }
 
-test("account chooser leads with the username and asks for the short key only after selection", () => {
+test("chooser tries the shared session and asks for a key only when locked", () => {
   const elements = new Map();
   const sent = [];
   const port = { onMessage: event(), onDisconnect: event(), postMessage: message => sent.push(message) };
@@ -63,8 +63,11 @@ test("account chooser leads with the username and asks for the short key only af
   list.children[0].listeners.click();
   assert.equal(key.classList.contains("visible"), true);
   assert.equal(list.style.display, "none");
+  assert.equal(input.hidden, true);
+  assert.deepEqual({ ...sent.shift() }, { type: "fill", entryId: "entry", accountId: "account", shortKey: "" });
+  sandbox.onMessage({ type: "locked" });
+  assert.equal(input.hidden, false);
   assert.equal(input.focused, true);
-  assert.equal(sent.length, 0);
   input.value = "test-key";
   key.listeners.submit({ preventDefault() {} });
   assert.deepEqual({ ...sent[0] }, { type: "fill", entryId: "entry", accountId: "account", shortKey: "test-key" });
@@ -277,7 +280,7 @@ test("registration prompt waits for a same-origin destination and saves only aft
   const draft = await request({ type: "popup-registration" });
   assert.equal(draft.username, "test-user");
   assert.equal(draft.password, undefined);
-  const save = { type: "popup-registration-save", url, token: draft.token, shortKey: "placeholder-key", space: "Work" };
+  const save = { type: "popup-registration-save", url, token: draft.token, space: "Work" };
   assert.equal((await request({ ...save, token: "wrong" })).type, "error");
   assert.equal(harness.nativeMessages.length, 0);
   const response = request(save);
@@ -339,12 +342,12 @@ test("an older host that answers once without requestId still serves every reque
   const replies = [];
   const sender = { tab: { id: 5 }, url: "https://real.example/login" };
   harness.receive({ type: "discover-candidates" }, sender, (value) => replies.push(value.type));
-  harness.receive({ type: "fill-candidate", shortKey: "key" }, sender, (value) => replies.push(value.type));
+  harness.receive({ type: "discover" }, sender, (value) => replies.push(value.type));
   harness.port.onMessage.listeners[0]({ type: "noMatch" });
   harness.port.onDisconnect.listeners[0]();
   assert.deepEqual(replies, ["noMatch"]);
   assert.equal(harness.connects(), 2);
-  assert.equal(harness.nativeMessages.at(-1).type, "fill-candidate");
+  assert.equal(harness.nativeMessages.at(-1).type, "discover");
   harness.ports[1].onMessage.listeners[0]({ type: "fill", username: "a", password: "b" });
   assert.deepEqual(replies, ["noMatch", "fill"]);
 });
@@ -372,7 +375,7 @@ test("matching uses the browser-reported frame URL and preserves host errors", (
   assert.match(response.message, /not found/);
 });
 
-test("candidate and fill-candidate messages are forwarded without replacing the browser URL", () => {
+test("discovery uses the browser URL and raw content messages cannot request credentials", () => {
   const harness = background();
   harness.receive({ type: "discover-candidates", url: "https://forged.example", title: "Login" },
     { tab: { id: 5 }, url: "https://real.example/login" }, () => {});
@@ -381,9 +384,7 @@ test("candidate and fill-candidate messages are forwarded without replacing the 
 
   harness.receive({ type: "fill-candidate", entryId: "entry", accountId: "account", shortKey: "key" },
     { tab: { id: 5 }, url: "https://real.example/login" }, () => {});
-  assert.equal(harness.nativeMessages[1].type, "fill-candidate");
-  assert.equal(harness.nativeMessages[1].entryId, "entry");
-  assert.equal(harness.nativeMessages[1].url, "https://real.example/login");
+  assert.equal(harness.nativeMessages.length, 1);
 });
 
 test("a missing content script gives visible toolbar guidance", () => {
@@ -762,4 +763,151 @@ test("focus while the prefetch is still pending joins it instead of sending anot
   assert.match(harness.notices.at(-1), /先解锁/);
   harness.receive({ type: "fill-request" }, {}, () => {});
   assert.equal(harness.requests.length, 2);
+});
+
+test("OTP chooser filters candidates, rejects stale pages and fills six separate digits", () => {
+  for (const stale of [false, true]) {
+    const h = content();
+    h.requests[0]?.callback({ type: "ready" });
+    const fields = Array.from({ length: 6 }, () => new h.context.HTMLInputElement("tel"));
+    const scope = { textContent: "验证器应用", querySelectorAll: () => fields, querySelector: () => null };
+    for (const field of fields) Object.assign(field, { parentElement: scope, maxLength: 1, name: "otp" });
+    h.context.document.querySelectorAll = () => fields;
+    let opened;
+    h.runtime.sendMessage = (message, callback) => {
+      if (message.type === "discover-candidates") return callback({ type: "candidates", candidates: [
+        { id: "e", accountId: "a", hasTotp: true }, { id: "e", accountId: "b" }
+      ] });
+      if (message.type === "chooser-open") opened = message;
+      callback({ type: "ready" });
+    };
+    h.context.scanOtp();
+    assert.equal(opened.mode, "otp");
+    assert.equal(opened.candidates.length, 1);
+    if (stale) h.location.href += "/changed";
+    const reply = h.context.receiveFill({ probe: opened.probe, code: "012345" });
+    assert.equal(reply.type, stale ? "error" : "filled");
+    assert.equal(fields.map(field => field.value).join(""), stale ? "" : "012345");
+  }
+});
+
+test("OTP recognition excludes SMS, email, captcha and unrelated numeric inputs", () => {
+  const h = content();
+  const field = h.username;
+  field.maxLength = 6;
+  assert.equal(h.context.otpFields(field).length, 0);
+  field.getAttribute = key => key === "autocomplete" ? "one-time-code" : null;
+  for (const label of ["短信验证码", "email code", "captcha"]) {
+    field.placeholder = label;
+    assert.equal(h.context.otpFields(field).length, 0);
+  }
+  field.placeholder = "Authenticator code";
+  assert.equal(h.context.fillOtp([field], field, "012345"), true);
+  assert.equal(field.value, "012345");
+  assert.equal(h.context.fillOtp([field], field, "333333"), false);
+});
+
+test("recent login only affects same-origin ordering and OTP still checks desktop lock state", () => {
+  const h = background();
+  const sender = { tab: { id: 2 }, frameId: 0, documentId: "doc", url: "https://example.com/login" };
+  function open(mode, url, probe) {
+    let nonce;
+    h.receive({ type: "chooser-open", mode, probe, candidates: [{ id: "e", accountId: "a" }] },
+      { ...sender, url }, reply => { nonce = reply.nonce; });
+    const port = h.connect({ ...sender, url: "chrome-extension://kp/chooser.html" });
+    port.onMessage.listeners[0]({ type: "hello", nonce });
+    return port;
+  }
+  const login = open("password", sender.url, "login");
+  login.onMessage.listeners[0]({ type: "fill", entryId: "e", accountId: "a", shortKey: "dummy" });
+  h.port.onMessage.listeners[0]({ type: "fill", password: "dummy",
+    requestId: h.nativeMessages.at(-1).requestId });
+  assert.equal(open("otp", "https://other.example", "other").posted[0].candidates[0].recentLogin, undefined);
+  const otp = open("otp", "https://example.com/mfa", "otp");
+  assert.equal(otp.posted[0].candidates[0].recentLogin, true);
+  assert.ok(!JSON.stringify(h.store).includes("dummy"));
+  otp.onMessage.listeners[0]({ type: "fill", entryId: "e", accountId: "a" });
+  assert.equal(h.nativeMessages.at(-1).type, "fill-otp");
+  assert.equal(h.nativeMessages.at(-1).shortKey, "");
+  h.port.onMessage.listeners[0]({ type: "locked", requestId: h.nativeMessages.at(-1).requestId });
+  assert.equal(otp.posted.at(-1).type, "locked");
+  otp.onMessage.listeners[0]({ type: "fill", entryId: "e", accountId: "a", shortKey: "test-key" });
+  assert.equal(h.nativeMessages.at(-1).shortKey, "test-key");
+  h.port.onMessage.listeners[0]({ type: "otp", code: "123456", requestId: h.nativeMessages.at(-1).requestId });
+  assert.equal(h.sent.at(-1).message.type, "chooser-fill");
+});
+
+test("popup saves directly when unlocked and preserves the form if the desktop locks mid-edit", async () => {
+  const elements = new Map();
+  function byId(id) {
+    if (!elements.has(id)) elements.set(id, {
+      value: "", classList: { toggle() {} }, focus() {}, reset() {}, addEventListener() {},
+      append() {}, replaceChildren() {}
+    });
+    return elements.get(id);
+  }
+  const saves = [];
+  let locked = false;
+  const sandbox = {
+    document: { getElementById: byId, querySelectorAll: () => [] },
+    URL, Option: class {},
+    chrome: { runtime: { async sendMessage(message) {
+      if (message.type === "popup-spaces") return { type: "spaces", spaces: [] };
+      if (message.type === "popup-list") return { type: "noMatch", url: "https://example.test/" };
+      if (message.type === "popup-save") {
+        saves.push(message);
+        if (locked && !message.shortKey) return { type: "locked" };
+        return { type: "saved" };
+      }
+      return { type: "ready" };
+    } } }
+  };
+  await vm.runInNewContext(readFileSync(join(__dirname, "..", "popup.js"), "utf8"), sandbox);
+  const submit = () => byId("controls").onsubmit({ preventDefault() {} });
+  for (locked of [false, true]) {
+    byId("create").onclick();
+    assert.equal(byId("keyField").hidden, true);
+    byId("username").value = "user";
+    byId("password").value = "example";
+    await submit();
+    assert.equal(saves.at(-1).shortKey, undefined);
+    if (locked) {
+      assert.equal(byId("keyField").hidden, false);
+      assert.equal(byId("password").value, "example");
+      byId("key").value = "test-key";
+      await submit();
+      assert.equal(saves.at(-1).shortKey, "test-key");
+      assert.equal(byId("key").value, "");
+    }
+    assert.equal(byId("controls").hidden, true);
+  }
+});
+
+test("copy is popup-only, checks the current page, and returns no credentials", () => {
+  const h = background();
+  const url = "https://example.com/login";
+  h.chrome.tabs.query = (_, callback) => callback([{ id: 2, url }]);
+  const popup = { url: "chrome-extension://kp/popup.html" };
+  const msg = { type: "popup-copy", field: "password", url, entryId: "entry", accountId: "account" };
+  assert.equal(h.receive(msg, { tab: { id: 2 }, url }, () => {}), false);
+  for (const invalid of [{ ...msg, url: url + "old" }, { ...msg, field: "secret" }]) {
+    let response;
+    h.receive(invalid, popup, result => { response = result; });
+    assert.equal(response.type, "error");
+  }
+  assert.equal(h.nativeMessages.length, 0);
+  for (const field of ["username", "password", "otp"]) {
+    let result;
+    h.receive({ ...msg, field }, popup, value => { result = value; });
+    const native = h.nativeMessages.at(-1);
+    assert.equal(native.type, "copy-" + field);
+    assert.equal(native.url, url);
+    assert.equal(native.accountId, msg.accountId);
+    h.port.onMessage.listeners[0]({ type: "copied", requestId: native.requestId, password: "dummy", code: "012345" });
+    assert.deepEqual({ ...result }, { type: "copied" });
+  }
+  let locked;
+  h.receive(msg, popup, value => { locked = value; });
+  h.port.onMessage.listeners[0]({ type: "locked", requestId: h.nativeMessages.at(-1).requestId });
+  assert.equal(locked.type, "locked");
 });

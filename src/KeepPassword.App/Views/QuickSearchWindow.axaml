@@ -3,20 +3,31 @@
         xmlns:views="using:KeepPassword.App.Views"
         x:Class="KeepPassword.App.Views.QuickSearchWindow"
         Title="Keep Password 快捷搜索"
-        Width="640" SizeToContent="Height" CanResize="False"
+        Width="680" SizeToContent="Height" CanResize="False"
         SystemDecorations="None" ShowInTaskbar="False" Topmost="True"
         TransparencyLevelHint="Transparent"
         Background="Transparent" Icon="/Assets/app.ico">
   <Window.Styles>
     <Style Selector="ListBox.quick-results ListBoxItem">
-      <Setter Property="Height" Value="52" />
+      <Setter Property="Height" Value="58" />
       <Setter Property="Margin" Value="0" />
       <Setter Property="Padding" Value="11,7" />
+    </Style>
+    <Style Selector="Button.row-action /template/ ContentPresenter#PART_ContentPresenter, Button#RecentButton /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Kp.SurfaceMuted}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Kp.Text}" />
+    </Style>
+    <Style Selector="Button.row-action:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button#RecentButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Kp.AccentSoft}" />
+      <Setter Property="Foreground" Value="{DynamicResource Kp.AccentHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Kp.Accent}" />
     </Style>
     <Style Selector="Button.row-action">
       <Setter Property="MinHeight" Value="26" />
       <Setter Property="Padding" Value="7,3" />
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="CornerRadius" Value="6" />
     </Style>
   </Window.Styles>
@@ -27,11 +38,14 @@
         <Grid>
           <TextBox x:Name="SearchBox" Classes="inline" Watermark="搜索名称、账号、地址或标签"
                    BorderThickness="0" Background="Transparent" FontSize="20"
-                   Height="62" Padding="56,0,104,0" VerticalContentAlignment="Center"
+                   Height="62" Padding="56,0,128,0" VerticalContentAlignment="Center"
                    AutomationProperties.Name="搜索保险库" />
           <PathIcon Data="{StaticResource Icon.Search}" Width="20" Height="20" Margin="20,0,0,0"
                     HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"
                     Foreground="{DynamicResource Kp.TextMuted}" />
+          <Button x:Name="RecentButton" Content="最近使用" Classes="ghost" IsVisible="False"
+                  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0"
+                  ToolTip.Tip="最近使用 (Ctrl+R)" Click="OnRecent" />
           <Button x:Name="UnlockSearchButton" Content="解锁" Classes="soft"
                   IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center"
                   Margin="0,0,16,0" Click="OnUnlockSearch" />
@@ -45,13 +59,20 @@
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="views:QuickSearchResult">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                  <StackPanel Spacing="2" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="36,*,Auto" ColumnSpacing="11">
+                  <Border Classes="kind-tile" Classes.logo="{Binding HasLogo}" Width="36" Height="36" CornerRadius="10">
+                    <Panel>
+                      <Image Source="{Binding Logo}" IsVisible="{Binding HasLogo}" Width="23" Height="23" />
+                      <TextBlock Text="{Binding Badge}" IsVisible="{Binding !HasLogo}" FontSize="12" FontWeight="Bold"
+                                 Foreground="{DynamicResource Kp.BadgeFg}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Panel>
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding Details}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis"
                                ToolTip.Tip="{Binding Details}" />
                   </StackPanel>
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <ItemsControl ItemsSource="{Binding InlineActions}">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate>
@@ -72,7 +93,13 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <TextBlock x:Name="StatusText" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="16,6,16,12" />
+          <Border Background="{DynamicResource Kp.SurfaceMuted}" Padding="17,9">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="StatusText" Classes="muted" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" />
+              <Button Grid.Column="1" Classes="ghost row-action" x:Name="ClearRecent" Content="清空记录"
+                      Click="OnClearRecent" IsVisible="False" />
+            </Grid>
+          </Border>
         </StackPanel>
       </StackPanel>
   <Border x:Name="CopyToast" IsVisible="False" IsHitTestVisible="False"
@@ -81,7 +108,7 @@
           BorderBrush="{DynamicResource Kp.BorderSubtle}" BorderThickness="1" BoxShadow="0 3 12 0 #20000000">
     <StackPanel Orientation="Horizontal" Spacing="6">
       <PathIcon Data="{StaticResource Icon.Check}" Width="14" Height="14" Foreground="{DynamicResource Detail.Success}" />
-      <TextBlock Text="复制成功" FontWeight="SemiBold" Foreground="{DynamicResource Detail.Success}" />
+      <TextBlock x:Name="CopiedLabel" Text="复制成功" FontWeight="SemiBold" Foreground="{DynamicResource Detail.Success}" />
     </StackPanel>
   </Border>
   <Border x:Name="AuthorizationPanel" IsVisible="False" Background="#520F172A" Padding="20"

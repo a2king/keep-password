@@ -34,6 +34,7 @@ public static class AutofillMatcher
                     AccountId = account.Id,
                     Name = string.IsNullOrWhiteSpace(entry.Name) ? (host.Length > 0 ? host : "未命名") : entry.Name,
                     Username = account.Username,
+                    HasTotp = !string.IsNullOrWhiteSpace(account.TotpSecret),
                     Domain = host,
                     Website = BrowserAddress.Parse(entry.Url, allowBareHost: true)!.GetLeftPart(UriPartial.Path),
                     MatchMode = entry.Field(FieldKeys.BrowserMatch)
@@ -106,6 +107,7 @@ public static class AutofillMatcher
                     AccountId = account.Id,
                     Name = string.IsNullOrWhiteSpace(entry.Name) ? (host.Length > 0 ? host : "未命名") : entry.Name,
                     Username = account.Username,
+                    HasTotp = !string.IsNullOrWhiteSpace(account.TotpSecret),
                     AccountNote = account.Note.Trim(),
                     Domain = host,
                     KindName = VaultItemKinds.DisplayName(entry.Kind),

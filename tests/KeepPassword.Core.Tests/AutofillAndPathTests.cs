@@ -151,7 +151,7 @@ public class AutofillAndPathTests
     }
 
     [Fact]
-    public async Task Coordinator_RequiresShortKeyBeforeFill()
+    public async Task Coordinator_RejectsIncorrectExplicitShortKey()
     {
         var path = TestVault.NewPath();
         using var session = TestVault.CreateUnlocked(path);
@@ -348,7 +348,7 @@ public class AutofillAndPathTests
     }
 
     [Fact]
-    public async Task Coordinator_DesktopDatabaseRequiresAuthorizedAccountAndShortKey()
+    public async Task Coordinator_DesktopRequiresMatchingAccountAndActiveSession()
     {
         using var session = TestVault.CreateUnlocked(TestVault.NewPath());
         var account = new VaultAccount { Username = "db-user", Password = "db-password" };
@@ -370,14 +370,14 @@ public class AutofillAndPathTests
         Assert.Equal("cancelled", forged.Type);
         Assert.Null(forged.Password);
 
-        var filled = await AutofillCoordinator.HandleDiscoverAsync(session, request, new FakePrompter(entry.Id, "short-key", account.Id));
+        var filled = await AutofillCoordinator.HandleDiscoverAsync(session, request, new FakePrompter(entry.Id, "", account.Id));
         Assert.Equal("fill", filled.Type);
         Assert.Equal(account.Username, filled.Username);
         Assert.Equal(account.Password, filled.Password);
 
         var lockedDuringConfirmation = await AutofillCoordinator.HandleDiscoverAsync(session, request,
             new FakePrompter(entry.Id, "short-key", account.Id, beforeDecision: session.Lock));
-        Assert.Equal("error", lockedDuringConfirmation.Type);
+        Assert.Equal("locked", lockedDuringConfirmation.Type);
         Assert.Null(lockedDuringConfirmation.Password);
 
         var locked = await AutofillCoordinator.HandleDiscoverAsync(session, request, new FakePrompter(entry.Id, "short-key", account.Id));
@@ -519,7 +519,6 @@ public class AutofillAndPathTests
         public Task<AutofillDecision?> PromptAsync(
             AutofillRequest request,
             IReadOnlyList<AutofillCandidate> matches,
-            Func<string, bool> verifyShortKey,
             CancellationToken cancellationToken)
         {
             if (_id is null || _shortKey is null)

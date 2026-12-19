@@ -1,6 +1,6 @@
 // 候选框界面，运行在扩展自己的 iframe 里（chrome-extension:// 源），网页脚本读不到其中的候选和短密钥。
 // 挂载它的内容脚本会用 postMessage 送来一次性 nonce，凭 nonce 连上后台取得候选；
-// 选中账号、输入短密钥后由后台向桌面端验证，并把凭据直接送到密码框所在的 frame。
+// 选中账号后由桌面端检查锁定状态，并把凭据直接送到密码框所在的 frame。
 const NONCE_MESSAGE = "keep-password-nonce";
 const SIZE_MESSAGE = "keep-password-chooser-size";
 const VISIBLE_ROWS = 4;
@@ -106,7 +106,7 @@ function addAccount(parent, candidate) {
   const address = website.replace(/^https:\/\//i, "").replace(/\/$/, "");
   const title = candidate.username || candidate.name || "未命名账号";
   const detail = [
-    address,
+    candidate.recentLogin ? "刚刚登录 · 点击填入验证码" : address,
     candidate.name && candidate.name !== title && candidate.name !== address ? candidate.name : ""
   ].filter(Boolean).join(" · ");
   add(parent, "name", title);
@@ -145,7 +145,10 @@ function choose(candidate) {
   fillButton.disabled = false;
   fillButton.textContent = mode === "username" ? "填用户名" : "填入";
   back.disabled = false;
-  keyInput.focus();
+  if (mode === "otp") fillButton.textContent = "填验证码";
+  keyInput.hidden = true;
+  fillButton.hidden = true;
+  submit();
   reportSize();
 }
 
@@ -166,7 +169,7 @@ function submit() {
   if (!selected || fillButton.disabled) return;
   fillButton.disabled = true;
   back.disabled = true;
-  error.textContent = "正在验证…";
+  error.textContent = mode === "otp" ? "正在获取有效验证码…" : "正在填入…";
   reportSize();
   send({ type: "fill", entryId: selected.id, accountId: selected.accountId, shortKey: keyInput.value || "" });
   keyInput.value = "";
@@ -176,18 +179,24 @@ function onMessage(message) {
   if (!message || typeof message !== "object") return;
   if (message.type === "init" || message.type === "update") {
     authorized = true;
-    mode = message.mode === "username" ? "username" : mode;
+    mode = message.mode || mode;
+    if (mode === "otp") document.querySelector(".foot span").textContent = "Keep Password · 动态验证码";
     currentCandidates = Array.isArray(message.candidates) ? message.candidates : [];
     // 已经选中账号在输入短密钥时，不打断用户；重连后的重复 init 也不重画。
     if (selected || candidateKey(currentCandidates) === shown) return;
     render(currentCandidates);
     return;
   }
-  if (message.type === "error") {
+  if (message.type === "locked" || message.type === "error") {
+    if (message.type === "locked" || message.message?.includes("短密钥")) {
+      keyInput.hidden = false;
+      fillButton.hidden = false;
+      fillButton.textContent = "解锁并填入";
+    }
     fillButton.disabled = false;
     back.disabled = false;
-    error.textContent = message.message || "无法完成填充。";
-    keyInput.focus();
+    error.textContent = message.type === "locked" ? "保险库已锁定，请输入短密钥。" : message.message || "无法完成填充。";
+    if (!keyInput.hidden) keyInput.focus();
     reportSize();
     return;
   }

@@ -1006,8 +1006,8 @@ public partial class SettingsView : UserControl
         var localKey = !session.HasMasterPassword && session.FormatVersion >= VaultStore.FormatVersion;
         MasterPasswordRow.IsVisible = session.HasMasterPassword || session.NeedsLocalKeyUpgrade;
         ShortKeyHint.Text = localKey
-            ? "提交前必须验证当前短密钥。自动填入时仍会再确认一次。"
-            : "提交前必须验证当前主密码。短密钥也可以解锁保险库，自动填入时仍会再确认一次。";
+            ? "提交前必须验证当前短密钥。解锁后自动填入无需重复验证。"
+            : "提交前必须验证当前主密码。短密钥也可以解锁保险库。";
         VerifyLabel.Text = localKey ? "当前短密钥" : "当前主密码";
         BusyText.Text = localKey ? "正在验证短密钥…" : "正在验证主密码…";
         MasterChangeHint.Text = session.UsesIndependentKey

@@ -22,6 +22,8 @@ public sealed class AutofillResponse
 
     public string? Password { get; init; }
 
+    public int? RetrySeconds { get; init; }
+
     public string? Code { get; init; }
 
     public string? Message { get; init; }
@@ -93,6 +95,9 @@ public static class AutofillProtocol
         || string.Equals(type, "discover-candidates", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "fill-candidate", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "fill-otp", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "copy-username", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "copy-password", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "copy-otp", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-save", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-spaces", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-update", StringComparison.OrdinalIgnoreCase)

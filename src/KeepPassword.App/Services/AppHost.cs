@@ -274,7 +274,7 @@ public sealed class AppHost : IDisposable
             throw new InvalidOperationException("请先在主窗口创建或打开保险库。");
         var window = _quickSearch;
         if (_session is { IsUnlocked: true } active)
-            return active.VerifyShortKey(shortKey) ? read(active) : throw new UnlockFailedException("短密钥不正确。");
+            return read(active);
         var session = await UnlockSharedAsync(shortKey, window, CancellationToken.None);
         return read(session);
     }
@@ -424,6 +424,7 @@ public sealed class AppHost : IDisposable
     {
         _sessionVersion++;
         if (source is null) _quickSearch?.Close();
+        else source.AttachSession(session);
         _lockedSearchIndex = null;
         _session = session;
         AutofillIndexStore.Write(session.VaultPath, session.Entries);
@@ -618,7 +619,14 @@ public sealed class AppHost : IDisposable
         {
             if (_session is { IsUnlocked: true } unlocked)
             {
-                return AutofillProtocol.Serialize(AutofillCoordinator.DiscoverCandidates(unlocked, request));
+                var discovered = AutofillCoordinator.DiscoverCandidates(unlocked, request);
+                var recent = RecentUsage.For(unlocked);
+                foreach (var candidate in discovered.Candidates ?? [])
+                {
+                    var rank = recent.Rank(candidate.Id, candidate.AccountId);
+                    if (rank != int.MaxValue) candidate.RecentRank = rank;
+                }
+                return AutofillProtocol.Serialize(discovered);
             }
 
             var cached = AutofillIndexStore.Match(_location.VaultFile, request, out var available);
@@ -681,9 +689,39 @@ public sealed class AppHost : IDisposable
             return AutofillProtocol.Serialize(saved);
         }
 
-        if (request.Operation is "fill-candidate" or "fill-otp")
+        if (request.Operation is "fill-candidate" or "fill-otp" or "copy-username" or "copy-password" or "copy-otp")
         {
-            return AutofillProtocol.Serialize(AutofillCoordinator.FillCandidate(_session, request));
+            var currentSession = _session;
+            var fillResponse = AutofillCoordinator.FillCandidate(currentSession, request);
+            if (fillResponse.RetrySeconds is int seconds)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(seconds), cancellationToken);
+                fillResponse = currentSession == _session ? AutofillCoordinator.FillCandidate(currentSession, request)
+                    : AutofillResponse.Locked();
+            }
+            if (fillResponse.Type is "fill" or "otp")
+            {
+                if (currentSession is not { IsUnlocked: true } || currentSession != _session
+                    || request.EntryId is not Guid entryId || request.AccountId is not Guid accountId)
+                    return AutofillProtocol.Serialize(AutofillResponse.Locked());
+                // Only the native desktop process receives the credential for a copy operation.
+                if (request.Operation.StartsWith("copy-", StringComparison.Ordinal))
+                {
+                    var value = request.Operation switch
+                    {
+                        "copy-username" => fillResponse.Username,
+                        "copy-password" => fillResponse.Password,
+                        "copy-otp" => fillResponse.Code,
+                        _ => null
+                    };
+                    if (string.IsNullOrEmpty(value) || !await ClipboardService.CopyAsync(_main, value, request.Operation != "copy-username"))
+                        return AutofillProtocol.Serialize(AutofillResponse.Error("无法复制，请检查客户端剪贴板。"));
+                    fillResponse = new AutofillResponse { Type = "copied" };
+                }
+                if (_session == currentSession && currentSession.IsUnlocked)
+                    RecentUsage.For(currentSession).Record(entryId, accountId);
+            }
+            return AutofillProtocol.Serialize(fillResponse);
         }
 
         var response = await PromptAndFillAsync(request, field: null, cancellationToken);
@@ -754,6 +792,8 @@ public sealed class AppHost : IDisposable
                 }
             }
 
+            if (response.Type == "fill" && prompter.Selected is { } chosen && _session is { IsUnlocked: true } active)
+                RecentUsage.For(active).Record(chosen.EntryId, chosen.AccountId);
             return response;
         }
     }
@@ -761,16 +801,16 @@ public sealed class AppHost : IDisposable
     private sealed class WindowPrompter : IAutofillPrompter
     {
         private readonly Window? _owner;
+        public AutofillDecision? Selected { get; private set; }
 
         public WindowPrompter(Window? owner) => _owner = owner;
 
         public async Task<AutofillDecision?> PromptAsync(
             AutofillRequest request,
             IReadOnlyList<AutofillCandidate> matches,
-            Func<string, bool> verifyShortKey,
             CancellationToken cancellationToken)
         {
-            var window = new AutofillPromptWindow(request, matches, verifyShortKey);
+            var window = new AutofillPromptWindow(request, matches);
             if (_owner is { IsVisible: true })
             {
                 await window.ShowDialog(_owner);
@@ -784,7 +824,8 @@ public sealed class AppHost : IDisposable
                 await closed.Task;
             }
 
-            return window.Decision;
+            Selected = window.Decision;
+            return Selected;
         }
     }
 }

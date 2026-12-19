@@ -898,7 +898,14 @@ public sealed partial class VaultStore
 
     private static byte[] LoadOrCreateDeviceKey() => LoadOrCreateDeviceKey(DeviceKeyPath());
 
+    private static readonly object DeviceKeyGate = new();
+
     internal static byte[] LoadOrCreateDeviceKey(string path)
+    {
+        lock (DeviceKeyGate) return ReadOrCreateDeviceKey(path);
+    }
+
+    private static byte[] ReadOrCreateDeviceKey(string path)
     {
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))

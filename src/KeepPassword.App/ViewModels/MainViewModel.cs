@@ -144,6 +144,22 @@ public sealed class MainViewModel : ViewModelBase
     }
 
     public string Account => _session.Account;
+    internal RecentUsage Recent => RecentUsage.For(_session);
+    public static string[] SortLabels { get; } = ["地址 ↑", "名称 ↑", "最近修改", "最近使用", "收藏优先", "地址 ↓", "名称 ↓", "最早修改"];
+    private int _sort = Math.Clamp(DesktopPreferences.Current.EntrySort, 0, SortLabels.Length - 1);
+    public string SortLabel => SortLabels[_sort] + "  ▾";
+
+    internal void SortBy(int mode)
+    {
+        _sort = Math.Clamp(mode, 0, SortLabels.Length - 1);
+        OnPropertyChanged(nameof(SortLabel));
+        ApplyFilters();
+    }
+
+    internal void RefreshRecentOrder()
+    {
+        if (_sort == 3) ApplyFilters();
+    }
 
     public bool PlatformAutofillSupported { get; }
 
@@ -158,12 +174,12 @@ public sealed class MainViewModel : ViewModelBase
             if (OperatingSystem.IsMacOS())
             {
                 var shortcut = gesture is null ? "" : $"也可按 {gesture}。";
-                return $"允许辅助功能权限后，点击密码框即可选择账号。{shortcut}确认短密钥后填入。{browser}";
+                return $"允许辅助功能权限后，点击密码框即可选择账号。{shortcut}核对目标后确认填入。{browser}";
             }
 
             return gesture is null
                 ? $"程序自动填充快捷键未设置。{browser}"
-                : $"点击其他程序的密码框后按 {gesture}，选择账号并验证短密钥。{browser}";
+                : $"点击其他程序的密码框后按 {gesture}，选择账号并确认填入。{browser}";
         }
     }
 
@@ -848,16 +864,11 @@ public sealed class MainViewModel : ViewModelBase
             Id = entry.Id,
             Address = title,
             Username = subtitle,
-            KindBadge = VaultItemKinds.Badge(entry.Kind),
+            KindBadge = EntryIcons.Badge(entry),
             Favorite = entry.Favorite,
             Space = entry.Space.Trim(),
             Tags = entry.Tags.ToList(),
-            Logo = entry.Kind switch
-            {
-                VaultItemKind.Database => DatabaseIcons.Find(entry.Field(FieldKeys.Driver)),
-                VaultItemKind.Server => ServerIcons.Find(entry.Field(FieldKeys.Protocol)),
-                _ => null
-            }
+            Logo = EntryIcons.Logo(entry)
         };
     }
 
@@ -990,7 +1001,19 @@ public sealed class MainViewModel : ViewModelBase
         var matchesSearch = EntrySearch.CreateMatcher(Search);
         var selected = HasDetail ? _draft.Id : Guid.Empty;
         var entries = new List<EntryItemView>();
-        foreach (var (entry, view) in _views)
+        IEnumerable<(VaultEntry Entry, EntryItemView View)> sorted = _sort switch
+        {
+            1 => _views.OrderBy(x => x.Entry.Name, StringComparer.CurrentCultureIgnoreCase),
+            2 => _views.OrderByDescending(x => x.Entry.UpdatedAt),
+            3 => _views.OrderBy(x => Recent.Rank(x.Entry.Id)),
+            4 => _views.OrderByDescending(x => x.Entry.Favorite),
+            5 => _views.OrderByDescending(x => x.View.Address, StringComparer.CurrentCultureIgnoreCase)
+                .ThenByDescending(x => x.View.Username, StringComparer.CurrentCultureIgnoreCase),
+            6 => _views.OrderByDescending(x => x.Entry.Name, StringComparer.CurrentCultureIgnoreCase),
+            7 => _views.OrderBy(x => x.Entry.UpdatedAt),
+            _ => _views
+        };
+        foreach (var (entry, view) in sorted)
         {
             if (!MatchesSpace(entry) || !MatchesTag(entry) || !MatchesKind(entry) || !matchesSearch(entry))
             {

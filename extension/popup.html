@@ -16,9 +16,9 @@
   }
   * { box-sizing:border-box }
   [hidden] { display:none!important }
-  body { width:356px; margin:0; background:var(--bg); color:var(--ink) }
+  body { width:392px; max-width:100vw; margin:0; background:var(--bg); color:var(--ink) }
   header, .row, button, .identity { display:flex; align-items:center; gap:9px }
-  header { padding:16px 18px; border-bottom:1px solid var(--line); gap:11px }
+  header { padding:16px 18px; gap:11px; background:var(--soft); border-bottom:1px solid var(--line) }
   h1,h2,p { margin:0 }
   h1,h2 { font-size:15px; font-weight:600 }
   header div,.identity { min-width:0 }
@@ -39,11 +39,29 @@
   .text { color:var(--blue); padding:5px 6px; min-height:30px }
   .spread { justify-content:space-between }
   .icon { padding:6px; min-height:30px; color:var(--hint) }
-  #list { max-height:276px; overflow:auto; scrollbar-width:thin; margin:4px -6px 12px }
+  #list { max-height:312px; overflow:auto; scrollbar-width:thin; margin:0 0 14px }
+  #heading { margin-bottom:4px }
+  #heading h2 { font-size:13px; color:var(--hint) }
+  #count { font-size:12px; font-variant-numeric:tabular-nums; margin-left:5px }
+  .record { border-bottom:1px solid var(--line); padding:5px 0 11px }
+  .record:last-of-type { border:0 }
+  .quick { display:flex; flex-wrap:wrap; gap:5px; padding-left:47px }
+  .quick button { padding:4px 7px; min-height:30px; gap:4px; background:var(--soft); font-size:12px; border-radius:7px }
+  .quick button:hover,.quick button:focus-visible { background:var(--tint); color:var(--blue) }
+  .quick svg { width:14px; height:14px; color:var(--hint) }
+  .recent { color:var(--blue); font-size:11px; white-space:nowrap }
+  #filter { background:var(--soft); border:0; margin:4px 0 6px; height:34px; font-size:13px }
+  @media (max-width:380px) { .quick { padding-left:5px } }
+  @media (max-width:340px) { .quick svg { display:none } }
+  #noResults { text-align:center; color:var(--hint); padding:20px 0 }
+  #connection { margin-left:auto; flex:none; font-size:12px; color:var(--hint); display:flex; align-items:center; gap:6px }
+  #connection::before { content:""; width:7px; height:7px; border-radius:50%; background:#16a07c }
   #list:empty { display:none }
-  .account { width:100%; padding:9px 8px; text-align:left; gap:10px }
+  .account { width:100%; padding:9px 5px; text-align:left; gap:10px }
   .account:hover,.account[aria-expanded=true] { background:var(--tint) }
   .avatar { width:32px; height:32px; flex:none; background:var(--soft); color:var(--blue); border-radius:50%; display:grid; place-items:center }
+  .avatar img { width:22px; height:22px; object-fit:contain }
+  .record .avatar { border-radius:10px; background:var(--tint); font-size:12px; font-weight:600 }
   .identity { flex:1; display:block }
   .identity b { font-size:14px; font-weight:600 }
   .account > svg { color:var(--hint) }
@@ -74,6 +92,7 @@
 <header>
   <img src="icons/icon48.png" width="32" height="32" alt="">
   <div><h1>Keep Password</h1><p id="site"></p></div>
+  <span id="connection" hidden>已解锁</span>
 </header>
 <main>
   <form id="unlock" autocomplete="off" hidden>
@@ -85,15 +104,17 @@
   </form>
   <section id="home" hidden>
     <div class="row spread" id="heading">
-      <h2>匹配账号</h2>
+      <h2>匹配账号<span id="count"></span></h2>
       <button id="add" class="text"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>新建账号</button>
     </div>
+    <input type="search" id="filter" hidden placeholder="筛选当前网站的账号" aria-label="筛选当前网站的账号" autocomplete="off">
     <div id="list"></div>
+    <p id="noResults" hidden>没有找到该账号，请更换关键词</p>
     <div id="empty" hidden>
       <span class="avatar"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg></span>
       <strong>暂无匹配账号</strong>可以为这个网站保存一个新账号
     </div>
-    <button class="primary" id="fill">打开登录填充</button>
+    <button class="primary" id="fill">在网页选择账号填充</button>
     <button class="primary" id="create" hidden>新建账号</button>
     <div id="tools" class="row" hidden>
       <button id="otp" class="secondary">填入验证码</button>
@@ -126,7 +147,7 @@
       <button type="button" id="generate" class="text">生成密码</button>
       <button type="button" id="read" class="text">读取网页新密码</button>
     </div>
-    <label>短密钥<input id="key" type="password" autocomplete="off" placeholder="输入短密钥确认"></label>
+    <label id="keyField" hidden>解锁保险库<input id="key" type="password" autocomplete="off" placeholder="输入短密钥确认"></label>
     <button type="submit" id="save" class="primary"></button>
     <button type="button" id="registrationDismiss" class="text" hidden>暂不保存</button>
   </form>
@@ -134,11 +155,19 @@
   <button class="text" id="retry" hidden>重试</button>
 </main>
 <template id="accountTemplate">
-  <button class="account" aria-expanded="false">
-    <span class="avatar"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>
-    <span class="identity"><b></b><span class="detail"></span></span>
-    <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-  </button>
+  <article class="record">
+    <button class="account" aria-expanded="false">
+      <span class="avatar" aria-hidden="true"></span>
+      <span class="identity"><b></b><span class="detail"></span></span>
+      <span class="recent" hidden>最近使用</span>
+      <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <div class="quick">
+      <button data-field="username"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 7 0 0 1 16 0v2"/></svg>复制账号</button>
+      <button data-field="password"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 12 9-9m-5 5 3 3m-1-5 3 3"/></svg>复制密码</button>
+      <button data-field="otp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>复制验证码</button>
+    </div>
+  </article>
 </template>
 <script src="popup.js"></script>
 </body>

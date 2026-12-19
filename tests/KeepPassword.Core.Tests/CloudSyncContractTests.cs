@@ -796,6 +796,9 @@ public class CloudSyncContractTests
         var hits = new List<string>();
         foreach (var file in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories))
         {
+            // Published dependency manifests from previous versions are not client source.
+            if (Path.GetRelativePath(root, file).StartsWith("artifacts" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                && file.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase)) continue;
             var name = Path.GetFileName(file);
             if (file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
                 || file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")

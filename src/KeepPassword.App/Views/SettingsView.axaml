@@ -226,7 +226,7 @@
             <StackPanel>
               <TextBlock Text="密码与密钥" Classes="h2" Margin="0,0,0,6" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
-              <StackPanel VerticalAlignment="Center"><TextBlock Text="短密钥" /><TextBlock Text="用于自动填充和快捷搜索验证" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>
+              <StackPanel VerticalAlignment="Center"><TextBlock Text="短密钥" /><TextBlock Text="用于解锁客户端、快捷搜索和浏览器扩展" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>
               <Button Grid.Column="1" x:Name="ChangeShortKeyButton" Classes="soft" Content="修改…" Click="OnOpenShortKey" />
             </Grid>
               <Border Classes="settingDivider" IsVisible="{ReflectionBinding IsVisible, ElementName=MasterPasswordRow}" />
@@ -269,7 +269,13 @@
                 <TextBlock Text="锁定时验证后再显示搜索结果" VerticalAlignment="Center" />
                 <ToggleSwitch Grid.Column="1" x:Name="PrivateSearchSwitch" OffContent="" OnContent="" AutomationProperties.Name="锁定时验证后再显示搜索结果" IsCheckedChanged="OnDesktopOptionChanged" />
               </Grid>
-              <TextBlock Text="复制密码或验证码仍需验证短密钥。" Classes="muted" TextWrapping="Wrap" />
+              <Border Classes="settingDivider" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
+                <TextBlock Text="快捷搜索复制成功后" VerticalAlignment="Center" />
+                <ComboBox x:Name="AfterQuickCopy" Grid.Column="1" SelectionChanged="OnDesktopOptionChanged"
+                          AutomationProperties.Name="快捷搜索复制成功后" />
+              </Grid>
+              <TextBlock Text="锁定时，首次复制密码或验证码会同步解锁客户端。" Classes="muted" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
         <Border Classes="section">
@@ -476,7 +482,7 @@
     <StackPanel IsVisible="False">
         <Border x:Name="ShortKeySection" IsVisible="False">
           <StackPanel>
-            <TextBlock x:Name="ShortKeyHint" Text="提交前必须验证当前短密钥。自动填入时仍会再确认一次。"
+            <TextBlock x:Name="ShortKeyHint" Text="提交前必须验证当前短密钥。解锁后自动填入无需重复验证。"
                        TextWrapping="Wrap" Classes="muted" Margin="0,0,0,8" />
             <TextBlock x:Name="AccountText" Classes="muted" Margin="0,0,0,4" FontWeight="SemiBold" />
             <!-- 顺序：当前短密钥（或主密码）→ 新短密钥 → 确认新短密钥；Tab 键也按这个顺序走。 -->

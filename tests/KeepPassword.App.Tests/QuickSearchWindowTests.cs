@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -12,6 +13,65 @@ namespace KeepPassword.App.Tests;
 
 public class QuickSearchWindowTests
 {
+    [Fact]
+    public void SearchSeparatesSiblingAccountsAndRanksExactMatches()
+    {
+        var a = new VaultAccount { Username = "admin-team", Note = "private note" };
+        var b = new VaultAccount { Username = "admin", Password = "dummy" };
+        var entry = new VaultEntry { Name = "shared site", Accounts = [a, b] };
+        var rows = QuickSearchIndex.Capture([entry], includeNotes: true);
+        Assert.Equal(b.Id, QuickSearchWindow.Search(rows, "admin", false, [])[0].Account!.Id);
+        Assert.Equal(a.Id, Assert.Single(QuickSearchWindow.Search(rows, "private note", false, [])).Account!.Id);
+        Assert.Single(QuickSearchWindow.Search(rows, "adminteam", false, []));
+        Assert.Equal(2, QuickSearchWindow.Search(rows, "shared site", false, []).Length);
+        Assert.Empty(QuickSearchWindow.Search(rows, "dummy", false, []));
+        Assert.Equal(b.Id, Assert.Single(QuickSearchWindow.Search(rows, "", true, [(entry.Id, b.Id)])).Account!.Id);
+    }
+
+    [AvaloniaFact]
+    public void DesktopSortKeepsTheSelectedEntryAndHonorsRecentAccountUse()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"kp-sort-{Guid.NewGuid():N}.kpvault");
+        using var session = new VaultStore(KdfProfile.Fast).CreateSession(path, "test", "test-master", "test-short-key");
+        var first = new VaultEntry { Name = "Alpha", Url = "https://z.example", Accounts = [new VaultAccount { Username = "a", Password = "dummy" }] };
+        var second = new VaultEntry { Name = "Beta", Url = "https://a.example", Accounts = [new VaultAccount { Username = "b", Password = "dummy" }] };
+        session.Upsert(first);
+        session.Upsert(second);
+        var view = new KeepPassword.App.ViewModels.MainViewModel(session, false);
+        view.Load(first.Id);
+        view.SortBy(1);
+        Assert.Equal(first.Id, view.Entries[0].Id);
+        view.SortBy(6);
+        Assert.Equal(second.Id, view.Entries[0].Id);
+        view.Recent.Record(first.Id, first.Accounts[0].Id);
+        view.SortBy(3);
+        Assert.Equal(first.Id, view.Entries[0].Id);
+        Assert.Equal(first.Id, view.DetailId);
+        view.Recent.Clear();
+    }
+
+    [Fact]
+    public void RecentHistoryIsBoundedDeduplicatedAndClearable()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            var usage = new RecentUsage(file);
+            var id = Guid.NewGuid();
+            var account = Guid.NewGuid();
+            for (int i = 0; i < 35; i++) usage.Record(Guid.NewGuid(), null);
+            usage.Record(id, account);
+            usage.Record(id, account);
+            var restored = new RecentUsage(file);
+            Assert.Equal(30, restored.Snapshot().Length);
+            Assert.Equal(0, restored.Rank(id, account));
+            Assert.Single(restored.Snapshot().Where(x => x.Entry == id));
+            restored.Clear();
+            Assert.Empty(new RecentUsage(file).Snapshot());
+        }
+        finally { File.Delete(file); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
@@ -36,6 +96,7 @@ public class QuickSearchWindowTests
         VaultSession? shared = null;
         var window = new QuickSearchWindow(coldStart ? null : index, (key, read) =>
         {
+            if (shared is { IsUnlocked: true }) return Task.FromResult(read(shared));
             checks++;
             shared ??= store.UnlockWithShortKey(path, key);
             if (!shared.VerifyShortKey(key)) throw new UnlockFailedException("短密钥不正确。");
@@ -67,13 +128,16 @@ public class QuickSearchWindowTests
 
             window.UpdateLayout();
             CopyButton(results, "密码").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            key.Text = "wrong-key";
-            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal("请输入正确的短密钥。", window.FindControl<TextBlock>("AuthorizationError")!.Text);
-            Assert.NotEqual("dummy-password", await clipboard.TryGetTextAsync());
+            if (!coldStart)
+            {
+                key.Text = "wrong-key";
+                confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal("请输入正确的短密钥。", window.FindControl<TextBlock>("AuthorizationError")!.Text);
+                Assert.NotEqual("dummy-password", await clipboard.TryGetTextAsync());
 
-            key.Text = "test-short-key";
-            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                key.Text = "test-short-key";
+                confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
             var toast = window.FindControl<Border>("CopyToast")!;
             await WaitForAsync(() => toast.IsVisible);
             Assert.True(window.IsVisible);
@@ -109,7 +173,7 @@ public class QuickSearchWindowTests
     }
 
     [AvaloniaFact]
-    public async Task CopyButtonsBelongToTheirOwnRowAndSensitiveActionsRequireAuthorization()
+    public async Task UnlockedSearchCopiesTheSelectedRowWithoutAnotherPrompt()
     {
         var path = Path.Combine(Path.GetTempPath(), $"kp-quick-search-{Guid.NewGuid():N}.kpvault");
         using var session = new VaultStore(KdfProfile.Fast).CreateSession(path, "test", "test-master", "test-short-key");
@@ -140,8 +204,6 @@ public class QuickSearchWindowTests
             window.UpdateLayout();
             var results = window.FindControl<ListBox>("ResultsList")!;
             var authorization = window.FindControl<Border>("AuthorizationPanel")!;
-            var key = window.FindControl<TextBox>("ShortKeyBox")!;
-            var confirm = window.FindControl<Button>("ConfirmCopyButton")!;
             Assert.False(results.IsVisible);
             Assert.Equal(SystemDecorations.None, window.SystemDecorations);
             Assert.InRange(window.ClientSize.Height, 62, 66);
@@ -152,30 +214,26 @@ public class QuickSearchWindowTests
             Assert.False(authorization.IsVisible);
 
             var password = CopyButton(results, "密码", rowIndex: 1);
-            var listHeight = results.Bounds.Height;
             password.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Contains("other-user", window.FindControl<TextBlock>("AuthorizationContext")!.Text);
-            window.UpdateLayout();
-            Assert.Equal(listHeight, results.Bounds.Height);
-            Assert.True(authorization.IsVisible);
-            key.Text = "wrong-key";
-            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.True(window.IsVisible);
-            Assert.Equal("请输入正确的短密钥。", window.FindControl<TextBlock>("AuthorizationError")!.Text);
-            Assert.False(results.IsEffectivelyEnabled);
-            key.Text = "discard";
-            window.FindControl<Button>("CancelAuthorizationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.True(results.IsEffectivelyEnabled);
-            Assert.True(window.FindControl<TextBox>("SearchBox")!.IsFocused);
+            await WaitForAsync(() => window.FindControl<Border>("CopyToast")!.IsVisible);
+            Assert.False(authorization.IsVisible);
             Assert.Equal(1, results.SelectedIndex);
-            Assert.False(authorization.IsVisible);
-            Assert.Equal("", key.Text);
+            Assert.Equal("other-password", await window.Clipboard!.TryGetTextAsync());
+            await window.Clipboard!.ClearAsync();
 
-            password.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            results.SelectedIndex = 0;
-            Assert.False(authorization.IsVisible);
-            Assert.Equal("", key.Text);
-
+            void Shortcut(Key key) => search.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = KeyModifiers.Control
+            });
+            Shortcut(Key.U);
+            await WaitForAsync(() => window.FindControl<TextBlock>("CopiedLabel")!.Text == "用户名已复制");
+            Assert.Equal("other-user", await window.Clipboard!.TryGetTextAsync());
+            Shortcut(Key.R);
+            await WaitForAsync(() => results.ItemCount == 1);
+            Assert.Equal("other-user", Assert.IsType<QuickSearchResult>(results.SelectedItem).Account!.Username);
+            window.FindControl<Button>("ClearRecent")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForAsync(() => results.ItemCount == 0);
+            await window.Clipboard.ClearAsync();
             search.Text = "example-01";
             search.Text = "批量条目";
             await WaitForAsync(() => results.ItemCount == 30);

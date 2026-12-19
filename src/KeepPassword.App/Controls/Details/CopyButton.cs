@@ -54,7 +54,7 @@ public class CopyButton : Button
         var cancellation = new CancellationTokenSource();
         _feedback = cancellation;
         PseudoClasses.Set(":copied", true);
-        var message = "已复制" + Label + (IsSensitive ? " · 30 秒后自动清除" : "");
+        var message = "已复制" + Label + (IsSensitive ? $" · {DesktopPreferences.Current.ClipboardSeconds} 秒后自动清除" : "");
         Copied?.Invoke(message);
         RaiseEvent(new DetailCopiedEventArgs(CopiedEvent, message));
         _ = ResetAfterAsync(cancellation);

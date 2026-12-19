@@ -94,7 +94,15 @@ public partial class DetailPanelView : UserControl
         TagsEditor.Toggled += name => _source?.ToggleTag(name);
         SpaceEditor.Created += text => ShowError(_source?.AddSpaceChoice(text));
         TagsEditor.Created += text => ShowError(_source?.AddTagChoice(text));
-        AddHandler(CopyButton.CopiedEvent, (_, args) => Toast.Show(args.Message));
+        AddHandler(CopyButton.CopiedEvent, (_, args) =>
+        {
+            if (_source is { IsNewItem: false } source)
+            {
+                source.Recent.Record(source.DetailId, _presentation?.CurrentAccount?.Id);
+                source.RefreshRecentOrder();
+            }
+            Toast.Show(args.Message);
+        });
         AddHandler(KeyDownEvent, OnPanelKeyDown, RoutingStrategies.Bubble);
         AttachedToVisualTree += (_, _) =>
         {
@@ -594,7 +602,15 @@ public partial class DetailPanelView : UserControl
     private async Task CopyAsync(string? value, bool sensitive, string message)
     {
         if (string.IsNullOrEmpty(value)) return;
+        var source = _source;
+        var entryId = source?.DetailId;
+        var accountId = _presentation?.CurrentAccount?.Id;
         var copied = await ClipboardService.CopyAsync(TopLevel.GetTopLevel(this), value, sensitive);
+        if (copied && source is not null && source == _source && entryId is Guid id && !source.IsNewItem)
+        {
+            source.Recent.Record(id, accountId);
+            source.RefreshRecentOrder();
+        }
         if (_source is not null) Toast.Show(copied ? message : "复制失败，请重试");
     }
     private void ShowError(string? error) { if (!string.IsNullOrEmpty(error)) Toast.Show(error); }

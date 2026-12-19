@@ -84,7 +84,46 @@ public sealed class BrowserWorkflowTests
     }
 
     [Fact]
-    public void OtpReturnsOnlyTheCurrentCodeAfterAuthorization()
+    public void UnlockedSessionAllowsFillAndSaveUntilLocked()
+    {
+        using var session = TestVault.CreateUnlocked(TestVault.NewPath());
+        var save = new AutofillRequest { Operation = "browser-save", Url = "https://example.com", Username = "test", Password = "dummy" };
+        Assert.Equal("saved", BrowserLoginEditor.Save(session, save).Type);
+        var entry = Assert.Single(session.Entries);
+        var login = new AutofillRequest { Operation = "fill-candidate", Url = save.Url, EntryId = entry.Id, AccountId = entry.Accounts[0].Id };
+        Assert.Equal("fill", AutofillCoordinator.FillCandidate(session, login).Type);
+        session.Lock();
+        Assert.Equal("locked", AutofillCoordinator.FillCandidate(session, login).Type);
+        Assert.Equal("locked", BrowserLoginEditor.Save(session, save).Type);
+    }
+
+    [Fact]
+    public void CopyRequestsRequireMatchingSiteAccountAndUnlockedVault()
+    {
+        using var session = TestVault.CreateUnlocked(TestVault.NewPath());
+        var account = new VaultAccount { Username = "tester", Password = "dummy", TotpSecret = "JBSWY3DPEHPK3PXP" };
+        var entry = new VaultEntry { Url = "https://example.com", Accounts = [account] };
+        session.Upsert(entry);
+        AutofillRequest Request(string operation, string url)
+        {
+            Assert.True(AutofillProtocol.TryParseDiscover($$"""
+                {"type":"{{operation}}","entryId":"{{entry.Id}}","accountId":"{{account.Id}}","url":"{{url}}"}
+                """, out var parsed));
+            return parsed;
+        }
+        foreach (var op in new[] { "copy-username", "copy-password", "copy-otp" })
+        {
+            Assert.Equal("cancelled", AutofillCoordinator.FillCandidate(session, Request(op, "https://other.test")).Type);
+            var result = AutofillCoordinator.FillCandidate(session, Request(op, entry.Url));
+            if (op != "copy-otp") Assert.Equal("fill", result.Type);
+            else Assert.True(result.Type == "otp" || result.RetrySeconds != null);
+        }
+        session.Lock();
+        Assert.Equal("locked", AutofillCoordinator.FillCandidate(session, Request("copy-password", entry.Url)).Type);
+    }
+
+    [Fact]
+    public void OtpReturnsOnlyTheCurrentCodeWhenUnlocked()
     {
         using var session = TestVault.CreateUnlocked(TestVault.NewPath());
         var account = new VaultAccount { Username = "tester", Password = "dummy", TotpSecret = "JBSWY3DPEHPK3PXP" };
@@ -92,7 +131,7 @@ public sealed class BrowserWorkflowTests
         session.Upsert(entry);
         var response = AutofillCoordinator.FillCandidate(session, new AutofillRequest
         {
-            Operation = "fill-otp", Url = entry.Url, EntryId = entry.Id, AccountId = account.Id, ShortKey = "short-key"
+            Operation = "fill-otp", Url = entry.Url, EntryId = entry.Id, AccountId = account.Id
         });
         Assert.Null(response.Password);
         Assert.Null(response.Username);
