@@ -36,7 +36,7 @@ public static class Dialogs
         return accepted ? list.SelectedIndex : -1;
     }
 
-    private static async Task<bool> ShowAsync(Window owner, string title, string message, bool confirm, string? okText = null, Control? extra = null, bool danger = false)
+    internal static async Task<bool> ShowAsync(Window owner, string title, string message, bool confirm, string? okText = null, Control? extra = null, bool danger = false)
     {
         var window = new Window
         {

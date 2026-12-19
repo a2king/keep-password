@@ -282,6 +282,16 @@
               <TextBlock Text="条目" Classes="label" Margin="0" VerticalAlignment="Center" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
                 <TextBlock Text="{Binding EntryCountText}" Classes="muted" VerticalAlignment="Center" />
+                <Button Classes="ghost" Content="管理 ▾" FontSize="12" Padding="8,3" MinHeight="26">
+                  <Button.Flyout>
+                    <MenuFlyout>
+                      <MenuItem Header="切换卡片 / 紧凑列表" Click="OnToggleList" />
+                      <MenuItem Header="批量整理当前结果" Tag="active" Click="OnManage" />
+                      <MenuItem Header="已归档" Tag="archive" Click="OnManage" />
+                      <MenuItem Header="回收站" Tag="trash" Click="OnManage" />
+                    </MenuFlyout>
+                  </Button.Flyout>
+                </Button>
                 <Button Classes="ghost" Content="{Binding SortLabel}" ToolTip.Tip="条目排序" Click="OnSortEntries"
                         FontSize="12" Padding="8,3" MinHeight="26" />
               </StackPanel>
@@ -312,7 +322,7 @@
                       </ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:EntryItemView">
-                          <Button Theme="{StaticResource CardButtonTheme}" Classes="account-card"
+                          <Button Theme="{StaticResource CardButtonTheme}" Classes="account-card" Classes.compact="{Binding Compact}"
                                   Classes.selected="{Binding IsSelected}" Tag="{Binding Id}" Click="OnEntry" ContextRequested="OnEntryContext" Margin="0,0,12,12">
                             <Grid ColumnDefinitions="44,*">
                               <Border Classes="kind-tile" Classes.logo="{Binding HasLogo}" Width="36" Height="36" CornerRadius="10" VerticalAlignment="Center" HorizontalAlignment="Left">
@@ -343,7 +353,7 @@
                                   </StackPanel>
                                 </Grid>
                                 <TextBlock Text="{Binding Username}" Classes="muted mono" FontSize="12" TextTrimming="CharacterEllipsis" />
-                                <ItemsControl ItemsSource="{Binding Tags}" Height="20" Margin="0,2,0,0" ClipToBounds="True">
+                                <ItemsControl IsVisible="{Binding !Compact}" ItemsSource="{Binding Tags}" Height="20" Margin="0,2,0,0" ClipToBounds="True">
                                   <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                       <views:TagStrip />
@@ -356,6 +366,9 @@
                                   </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                               </StackPanel>
+                              <Panel Grid.Column="1" IsVisible="{Binding CanCopyPassword}" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                                <Button Classes="ghost hover-copy" Content="复制密码" FontSize="12" Background="{DynamicResource CardBackground}" Padding="8,3" Tag="{Binding Id}" Click="OnCardPassword" />
+                              </Panel>
                             </Grid>
                           </Button>
                         </DataTemplate>

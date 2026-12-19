@@ -305,6 +305,7 @@ public static class CacheDirectory
         public int IdleMinutes { get; init; } = 5;
         public int ClipboardSeconds { get; init; } = 30;
         public int AfterQuickCopy { get; init; }
+        public bool CompactList { get; init; }
         public int EntrySort { get; init; }
         public bool PrivateLockedSearch { get; init; }
     }

@@ -264,7 +264,7 @@ public sealed partial class VaultSession : IDisposable
             lock (_gate)
             {
                 EnsureUnlocked();
-                return _entries.Where(entry => !entry.IsDeleted).Select(entry => entry.Clone()).ToList();
+                return _entries.Where(entry => entry.Active).Select(entry => entry.Clone()).ToList();
             }
         }
     }
@@ -325,6 +325,15 @@ public sealed partial class VaultSession : IDisposable
                 throw new ArgumentException("关联的 SSH 密钥不存在。", nameof(entry));
             }
 
+            if (index >= 0)
+            {
+                foreach (var next in copy.Accounts)
+                {
+                    var old = _entries[index].Accounts.FirstOrDefault(a => a.Id == next.Id);
+                    if (old is null || old.Password.Length == 0 || next.Password.Length == 0 || old.Password == next.Password) continue;
+                    next.PasswordHistory = old.PasswordHistory.Prepend(new PreviousPassword(old.Password, DateTimeOffset.UtcNow)).Take(10).ToList();
+                }
+            }
             Commit(copy, index);
         }
     }

@@ -47,6 +47,8 @@ public sealed class LabelChipView : ViewModelBase
 
 public sealed class EntryItemView : ViewModelBase
 {
+    public bool Compact { get; init; } = DesktopPreferences.Current.CompactList;
+    public bool CanCopyPassword { get; init; }
     private bool _isSelected;
     private bool _showSpace;
 
@@ -630,14 +632,13 @@ public sealed class MainViewModel : ViewModelBase
         var existed = _session.Entries.Any(entry => entry.Id == _draft.Id);
         if (existed)
         {
-            _session.Remove(_draft.Id);
-            _session.Save();
+            _session.Organize([_draft.Id], OrganizationAction.Trash);
         }
 
         _lastImport.Remove(_draft.Id);
         CloseDetail();
         Refresh();
-        Status = "已删除。";
+        Status = "已移入回收站。";
         return true;
     }
 
@@ -863,6 +864,7 @@ public sealed class MainViewModel : ViewModelBase
         {
             Id = entry.Id,
             Address = title,
+            CanCopyPassword = entry.Accounts.FirstOrDefault()?.Password.Length > 0,
             Username = subtitle,
             KindBadge = EntryIcons.Badge(entry),
             Favorite = entry.Favorite,

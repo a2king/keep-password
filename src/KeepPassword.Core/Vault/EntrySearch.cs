@@ -54,7 +54,7 @@ public static class EntrySearch
               Separators.Replace(value, "").Contains(normalizedNeedle, StringComparison.OrdinalIgnoreCase)));
 
         return Contains(entry.Name)
-            || Contains(entry.Url)
+            || Contains(entry.Url) || Contains(entry.Field("kp.websites"))
             || (account is null ? entry.Accounts.Any(item => Contains(item.Username) || Contains(item.Note))
                 : Contains(account.Username) || Contains(account.Note))
             || Contains(entry.Note)

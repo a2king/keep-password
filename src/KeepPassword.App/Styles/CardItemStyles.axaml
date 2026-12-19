@@ -348,4 +348,7 @@
   <Style Selector="Button.no-motion /template/ Border#PART_FocusRing, ListBoxItem.no-motion /template/ Border#PART_FocusRing, .no-motion Button /template/ Border#PART_FocusRing, .no-motion ListBoxItem /template/ Border#PART_FocusRing">
     <Setter Property="Transitions" Value="{x:Null}" />
   </Style>
+  <Style Selector="Button.account-card.compact"><Setter Property="Padding" Value="10,4" /></Style>
+  <Style Selector="Button.hover-copy"><Setter Property="IsVisible" Value="False" /></Style>
+  <Style Selector="Button.account-card:pointerover Button.hover-copy"><Setter Property="IsVisible" Value="True" /></Style>
 </Styles>

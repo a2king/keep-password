@@ -351,6 +351,13 @@ public partial class MainWindow : Window
             menu.Items.Add(item);
         }
         Add("查看与编辑", () => OpenCardAsync(view, id));
+        void Action(string text, OrganizationAction operation) => Add(text, () => ManageAsync(operation, id));
+        if (entry.Accounts.Count > 1) Action("设置默认账号", OrganizationAction.DefaultAccount);
+        if (entry.Accounts.Any(a => a.PasswordHistory.Count > 0)) Action("密码历史", OrganizationAction.RestorePassword);
+        if (entry.Kind == VaultItemKind.Login) Action("关联其他网址", OrganizationAction.Websites);
+        Action("创建副本", OrganizationAction.Duplicate);
+        Action("归档", OrganizationAction.Archive);
+        Action("移入回收站", OrganizationAction.Trash);
         Add(entry.Favorite ? "取消收藏" : "收藏", async () =>
         {
             if (await OpenCardAsync(view, id)) OnToggleFavorite(this, new RoutedEventArgs());
@@ -442,7 +449,7 @@ public partial class MainWindow : Window
             _updatingAccountColumns = true;
             try
             {
-                View?.SetColumns((int)(width / AccountCardMinWidth));
+                View?.SetColumns(DesktopPreferences.Current.CompactList ? 1 : (int)(width / AccountCardMinWidth));
             }
             finally
             {
@@ -859,10 +866,12 @@ public partial class MainWindow : Window
 
         var revision = BeginDetailChange();
         var references = view.ReferencingNames();
-        var message = references.Count == 0
-            ? "删除后无法恢复。确定删除这条记录吗？"
-            : $"以下 {references.Count} 个条目正在使用这把 SSH 密钥：{string.Join("、", references)}。\n删除后会同时解除它们的关联（改回密码认证），且无法恢复。确定删除吗？";
-        if (!await Dialogs.ConfirmDangerAsync(this, "删除条目", message)
+        if (references.Count > 0)
+        {
+            await Dialogs.AlertAsync(this, "密钥仍在使用", "请先解除关联：" + string.Join("、", references));
+            return;
+        }
+        if (!await Dialogs.ConfirmDangerAsync(this, "移入回收站", "可以从管理菜单恢复这条记录。", "移入回收站")
             || View != view || revision != _detailRevision)
         {
             return;

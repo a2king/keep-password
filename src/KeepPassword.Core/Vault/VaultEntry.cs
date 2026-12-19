@@ -35,6 +35,12 @@ public sealed class VaultEntry
     public DateTimeOffset? DeletedAt { get; set; }
 
     public bool IsDeleted => DeletedAt is not null;
+    public bool IsArchived => Field("kp.archive") == "1";
+    public bool InTrash => Field("kp.trash").Length > 0;
+    public bool Active => !IsDeleted && !IsArchived && !InTrash;
+    public IEnumerable<string> Websites => new[] { Url }.Concat(Field("kp.websites")
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        .Distinct(StringComparer.Ordinal);
 
     public string Field(string key) => Fields.TryGetValue(key, out var value) ? value : "";
 

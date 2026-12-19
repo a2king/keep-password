@@ -23,8 +23,6 @@ public static class BrowserLoginEditor
                 return AutofillResponse.Error("账号或网站已变化，请重新选择。");
             if (account.Password == password) return new AutofillResponse { Type = "unchanged" };
             entry = existing;
-            account.PasswordHistory.Insert(0, new PreviousPassword(account.Password, DateTimeOffset.UtcNow));
-            if (account.PasswordHistory.Count > 10) account.PasswordHistory.RemoveRange(10, account.PasswordHistory.Count - 10);
             account.Password = password;
         }
         else

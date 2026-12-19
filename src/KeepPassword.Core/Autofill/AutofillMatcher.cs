@@ -15,30 +15,33 @@ public static class AutofillMatcher
                 continue;
             }
 
-            var host = DomainGrouping.HostOf(entry.Url);
-            if (BrowserAddress.Parse(entry.Url, allowBareHost: true) is null)
+            foreach (var site in entry.Websites)
             {
-                continue;
-            }
-
-            foreach (var account in entry.Accounts)
-            {
-                if (!IsEligible(entry, account, AutofillOrigin.Browser))
+                var host = DomainGrouping.HostOf(site);
+                if (BrowserAddress.Parse(site, allowBareHost: true) is null)
                 {
                     continue;
                 }
 
-                matches.Add(new AutofillCandidate
+                foreach (var account in entry.Accounts)
                 {
-                    Id = entry.Id,
-                    AccountId = account.Id,
-                    Name = string.IsNullOrWhiteSpace(entry.Name) ? (host.Length > 0 ? host : "未命名") : entry.Name,
-                    Username = account.Username,
-                    HasTotp = !string.IsNullOrWhiteSpace(account.TotpSecret),
-                    Domain = host,
-                    Website = BrowserAddress.Parse(entry.Url, allowBareHost: true)!.GetLeftPart(UriPartial.Path),
-                    MatchMode = entry.Field(FieldKeys.BrowserMatch)
-                });
+                    if (!IsEligible(entry, account, AutofillOrigin.Browser))
+                    {
+                        continue;
+                    }
+
+                    matches.Add(new AutofillCandidate
+                    {
+                        Id = entry.Id,
+                        AccountId = account.Id,
+                        Name = string.IsNullOrWhiteSpace(entry.Name) ? (host.Length > 0 ? host : "未命名") : entry.Name,
+                        Username = account.Username,
+                        HasTotp = !string.IsNullOrWhiteSpace(account.TotpSecret),
+                        Domain = host,
+                        Website = BrowserAddress.Parse(site, allowBareHost: true)!.GetLeftPart(UriPartial.Path),
+                        MatchMode = site == entry.Url ? entry.Field(FieldKeys.BrowserMatch) : "来源"
+                    });
+                }
             }
         }
 
@@ -64,6 +67,7 @@ public static class AutofillMatcher
 
         return candidates
             .Where(candidate => BrowserAddress.Matches(candidate.Website ?? candidate.Domain, candidate.MatchMode, request.Url))
+            .DistinctBy(match => (match.Id, match.AccountId))
             .OrderByDescending(match => AddressSimilarity(match.Domain, pageHost))
             .ThenBy(match => match.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -86,10 +90,12 @@ public static class AutofillMatcher
             var host = DomainGrouping.HostOf(entry.Kind is VaultItemKind.Server or VaultItemKind.Database
                 ? entry.Field(FieldKeys.Host) : entry.Url);
 
-            var urlHit = BrowserAddress.Matches(entry.Url, entry.Field(FieldKeys.BrowserMatch), request.Url);
+            var matchedSite = desktop ? null : entry.Websites.FirstOrDefault(url =>
+                BrowserAddress.Matches(url, url == entry.Url ? entry.Field(FieldKeys.BrowserMatch) : "来源", request.Url));
+            if (matchedSite is not null) host = DomainGrouping.HostOf(matchedSite);
             // A desktop window title is not a verified service address. Let the user
             // explicitly choose a password account; browsers must keep domain matching.
-            if (!desktop && !urlHit)
+            if (!desktop && matchedSite is null)
             {
                 continue;
             }
@@ -111,7 +117,7 @@ public static class AutofillMatcher
                     AccountNote = account.Note.Trim(),
                     Domain = host,
                     KindName = VaultItemKinds.DisplayName(entry.Kind),
-                    Website = desktop ? null : BrowserAddress.Parse(entry.Url, allowBareHost: true)?.GetLeftPart(UriPartial.Path)
+                    Website = desktop ? null : BrowserAddress.Parse(matchedSite, allowBareHost: true)?.GetLeftPart(UriPartial.Path)
                 });
             }
         }
@@ -166,7 +172,7 @@ public static class AutofillMatcher
     }
 
     internal static bool IsEligible(VaultEntry entry, VaultAccount account, AutofillOrigin origin) =>
-        (IsDesktopOrigin(origin) ? VaultItemKinds.HasAccounts(entry.Kind) : entry.Kind == VaultItemKind.Login)
+        entry.Active && (IsDesktopOrigin(origin) ? VaultItemKinds.HasAccounts(entry.Kind) : entry.Kind == VaultItemKind.Login)
         && !ItemTemplates.UsesKeyAuth(entry, account)
         && !string.IsNullOrEmpty(account.Password);
 }
