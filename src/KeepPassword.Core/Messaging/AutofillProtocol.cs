@@ -99,6 +99,7 @@ public static class AutofillProtocol
         || string.Equals(type, "copy-password", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "copy-otp", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-save", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "browser-search", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-spaces", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-update", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-generate", StringComparison.OrdinalIgnoreCase);

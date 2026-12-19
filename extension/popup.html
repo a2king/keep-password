@@ -102,6 +102,11 @@
     <button class="primary" type="submit">解锁</button>
     <button id="skipRegistration" class="text" type="button" hidden>暂不保存</button>
   </form>
+  <form id="globalSearch" class="row" hidden>
+    <input id="globalQuery" type="search" maxlength="128" required autocomplete="off" placeholder="搜索所有网站或账号" aria-label="搜索所有网站或账号">
+    <button type="submit" class="secondary">搜索</button>
+  </form>
+  <div id="globalResults" style="max-height:146px;overflow:auto"></div>
   <section id="home" hidden>
     <div class="row spread" id="heading">
       <h2>匹配账号<span id="count"></span></h2>
@@ -113,6 +118,10 @@
     <div id="empty" hidden>
       <span class="avatar"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg></span>
       <strong>暂无匹配账号</strong>可以为这个网站保存一个新账号
+    </div>
+    <div class="row spread">
+      <button class="text" id="assist">本次登录后提醒保存或更新</button>
+      <button class="text" id="strong">推荐强密码</button>
     </div>
     <button class="primary" id="fill">在网页选择账号填充</button>
     <button class="primary" id="create" hidden>新建账号</button>

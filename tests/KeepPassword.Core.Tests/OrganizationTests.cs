@@ -21,6 +21,9 @@ public class OrganizationTests
         session.Upsert(item);
         session.Organize([item.Id], OrganizationAction.Websites, "https://example.net");
         Assert.Equal(4, AutofillMatcher.Catalog(session.Entries).Count);
+        Assert.Single(AutofillMatcher.SearchCatalog(session.Entries, "ALPHA example.net"));
+        Assert.Empty(AutofillMatcher.SearchCatalog(session.Entries, "original"));
+        Assert.Empty(AutofillMatcher.SearchCatalog(session.Entries, "alpha beta"));
         session.Organize([item.Id], OrganizationAction.Archive);
         Assert.Empty(session.Entries);
         Assert.Empty(AutofillMatcher.Catalog(session.AllRecords));

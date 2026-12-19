@@ -668,6 +668,11 @@ public sealed class AppHost : IDisposable
             }
         }
 
+        if (request.Operation == "browser-search")
+            return AutofillProtocol.Serialize(_session is { IsUnlocked: true } searchSession
+                ? AutofillResponse.CandidatesList(AutofillMatcher.SearchCatalog(searchSession.Entries, request.WindowTitle))
+                : AutofillResponse.Locked());
+
         if (request.Operation == "browser-spaces")
             return AutofillProtocol.Serialize(_session is { IsUnlocked: true } current
                 ? new AutofillResponse { Type = "spaces", Spaces = current.Spaces }

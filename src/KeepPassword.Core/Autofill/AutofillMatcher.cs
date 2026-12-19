@@ -4,6 +4,15 @@ namespace KeepPassword.Core.Autofill;
 
 public static class AutofillMatcher
 {
+    public static IReadOnlyList<AutofillCandidate> SearchCatalog(IEnumerable<VaultEntry> entries, string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query) || query.Length > 128) return [];
+        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return Catalog(entries).Where(c => terms.All(term =>
+            new[] { c.Name, c.Username, c.Domain, c.Website }.Any(s => s?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)))
+            .DistinctBy(c => (c.Id, c.AccountId)).Take(30).ToList();
+    }
+
     public static IReadOnlyList<AutofillCandidate> Catalog(IEnumerable<VaultEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);

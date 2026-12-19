@@ -114,11 +114,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 function handlePopup(message, reply) {
   const operation = message?.type;
+  if (operation === "popup-search") {
+    sendNative({ type: "browser-search", title: String(message.query || "").trim().slice(0, 128) }, reply);
+    return true;
+  }
   if (operation === "popup-spaces") {
     sendNative({ type: "browser-spaces", shortKey: message.shortKey }, reply);
     return true;
   }
-  if (!["popup-copy", "popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read",
+  if (!["popup-assist", "popup-copy", "popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read",
     "popup-registration", "popup-registration-dismiss", "popup-registration-save"].includes(operation)) return false;
   chrome.tabs.query({ active: true, currentWindow: true }, async ([tab]) => {
     if (operation.startsWith("popup-registration")) {
@@ -155,11 +159,12 @@ function handlePopup(message, reply) {
       }
       draft.saving = true;
       sendNative({
-        type: "browser-save", url: draft.source.origin,
+        type: message.accountId && message.entryId ? "browser-update" : "browser-save", url: draft.source.origin,
+        ...(message.accountId && message.entryId ? { accountId: message.accountId, entryId: message.entryId } : {}),
         username: draft.username, password: draft.password, shortKey: message.shortKey, space: message.space
       }, result => {
         draft.saving = false;
-        if (result?.type === "saved" && registrationDrafts.get(tab.id) === draft) clearRegistration(tab.id);
+        if (["saved", "unchanged"].includes(result?.type) && registrationDrafts.get(tab.id) === draft) clearRegistration(tab.id);
         reply(result);
       });
       return;
@@ -176,6 +181,16 @@ function handlePopup(message, reply) {
     }
     if (operation !== "popup-list" && message.url !== url) {
       reply({ type: "error", message: "页面已变化，请重新打开插件。" });
+      return;
+    }
+    if (operation === "popup-assist") {
+      if (url.startsWith("https://")) {
+        try {
+          const result = await chrome.tabs.sendMessage(tab.id, { type: "popup-assist", url }, { frameId: 0 });
+          if (result?.type === "armed") { reply({ type: "armed" }); return; }
+        } catch { /* A new document needs another explicit request. */ }
+      }
+      reply({ type: "error", message: "请在 HTTPS 登录页刷新后重试。" });
       return;
     }
     if (operation === "popup-copy") {

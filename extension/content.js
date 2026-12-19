@@ -86,17 +86,27 @@ function isPassword(input) {
 const SIGNUP_PATH = /(?:^|\/)(?:sign-?up|register|registration|create-account)(?:\/|$)/i;
 const SIGNUP_LABEL = /注册|\b(?:sign\s*up|register|create\s+(?:an?\s+)?account)\b/i;
 
+let assistUntil = 0;
 function observeRegistrationSubmit(event) {
   if (runtimeInvalidated || !event.isTrusted || !isTopFrame() || event.target?.tagName !== "FORM"
     || navigator.userActivation?.isActive === false) return;
   const form = event.target;
   const label = event.submitter?.textContent || event.submitter?.value || "";
-  if (!SIGNUP_PATH.test(location.pathname) && !SIGNUP_LABEL.test(label)) return;
+  const assisting = location.protocol === "https:" && Date.now() < assistUntil;
+  if (!assisting && !SIGNUP_PATH.test(location.pathname) && !SIGNUP_LABEL.test(label)) return;
   const action = event.submitter?.getAttribute("formaction") || form.action || location.href;
   if (!URL.canParse(action, location.href) || new URL(action, location.href).origin !== location.origin) return;
-  if (form.querySelector('input[autocomplete~="current-password" i]')) return;
+  if (!assisting && form.querySelector('input[autocomplete~="current-password" i]')) return;
   const passwords = Array.from(form.querySelectorAll('input[type="password"]'))
     .filter(field => isVisibleField(field) && !field.disabled && !field.readOnly);
+  if (assisting && passwords.length === 1 && !form.querySelector('input[autocomplete~="one-time-code" i]')) {
+    const user = form.querySelector('input[autocomplete~="username" i], input[type="email"], input[name="username"], input[name="user"]');
+    if (user && isVisibleField(user) && user.value.trim() && passwords[0].value) {
+      assistUntil = 0;
+      sendRuntime({ type: "registration-submitted", username: user.value.trim(), password: passwords[0].value });
+    }
+    return;
+  }
   const first = passwords.find(field => /\bnew-password\b/i.test(field.getAttribute("autocomplete") || ""));
   if (!first?.value || passwords.length > 2 || passwords.some(field => field.value !== first.value)) return;
   const usernames = Array.from(form.querySelectorAll('input[autocomplete~="username" i], input[type="email"], input[name="username"], input[name="user"]'))
@@ -836,6 +846,11 @@ function receiveRuntimeMessage(message, _sender, sendResponse) {
   if (runtimeInvalidated) return false;
   if (message?.type === "registration-check-document" && isTopFrame()) {
     sendResponse({ url: location.href });
+    return false;
+  }
+  if (message?.type === "popup-assist" && isTopFrame() && message.url === location.href && location.protocol === "https:") {
+    assistUntil = Date.now() + 120000;
+    sendResponse({ type: "armed" });
     return false;
   }
   if (["popup-form", "popup-new-password", "popup-otp-fill", "popup-read"].includes(message?.type)) {

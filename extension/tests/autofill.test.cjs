@@ -256,7 +256,19 @@ test("the popup sends an OTP to the captured document and receives status only",
   assert.equal(messages[1].url, url);
 });
 
-test("registration prompt waits for a same-origin destination and saves only after popup approval", async () => {
+test("only popup can request a global search and search cannot ask for fill", () => {
+  const h = background();
+  const message = { type: "popup-search", query: " mail ", password: "ignored" };
+  h.receive(message, { tab: { id: 2 }, url: "https://example.test" }, () => {});
+  assert.equal(h.nativeMessages.length, 0);
+  h.receive(message, { url: "chrome-extension://kp/popup.html" }, () => {});
+  assert.equal(h.nativeMessages[0].type, "browser-search");
+  assert.equal(h.nativeMessages[0].title, "mail");
+  assert.equal(h.nativeMessages[0].password, undefined);
+});
+
+for (const update of [false, true])
+test((update ? "update" : "registration") + " waits for same origin and popup approval", async () => {
   const harness = background();
   let activeTab = { id: 4, url: "https://test.example/signup" };
   harness.chrome.tabs.query = (_query, reply) => reply([activeTab]);
@@ -283,10 +295,12 @@ test("registration prompt waits for a same-origin destination and saves only aft
   const save = { type: "popup-registration-save", url, token: draft.token, space: "Work" };
   assert.equal((await request({ ...save, token: "wrong" })).type, "error");
   assert.equal(harness.nativeMessages.length, 0);
+  if (update) Object.assign(save, { accountId: "account", entryId: "entry" });
   const response = request(save);
   await new Promise(resolve => setImmediate(resolve));
   const native = harness.nativeMessages[0];
-  assert.equal(native.type, "browser-save");
+  assert.equal(native.type, update ? "browser-update" : "browser-save");
+  assert.equal(native.accountId, update ? "account" : undefined);
   assert.equal(native.url, "https://test.example");
   assert.equal(native.password, "placeholder");
   assert.equal(native.space, "Work");

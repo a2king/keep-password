@@ -26,6 +26,8 @@ async function request(type, values = {}) {
   try {
     const result = await chrome.runtime.sendMessage({ type, url, ...values });
     if (result?.type === "locked") {
+      byId("globalResults").replaceChildren();
+      byId("globalSearch").hidden = true;
       byId("connection").hidden = true;
       if (mode) byId("keyField").hidden = false;
     }
@@ -156,6 +158,8 @@ byId("toggleSpace").onclick = () => {
 
 function showForm(next) {
   mode = next;
+  byId("globalSearch").hidden = !!mode;
+  byId("globalResults").replaceChildren();
   const creating = mode === "create";
   const otp = mode === "otp";
   const signup = mode === "registration";
@@ -167,12 +171,16 @@ function showForm(next) {
   if (!mode) return;
   byId("title").textContent = signup ? "保存新账号？" : creating ? "新建账号" : otp ? "填入验证码" : "更新密码";
   byId("save").textContent = signup || creating ? "保存新账号" : otp ? "确认填入" : "确认更新";
+  if (signup && registration.target) {
+    byId("title").textContent = "更新已保存的密码？";
+    byId("save").textContent = "确认更新";
+  }
   byId("registrationDismiss").hidden = !signup;
   byId("selected").hidden = creating;
-  byId("selected").textContent = signup ? registration.username : creating ? "" :
+  byId("selected").textContent = signup ? [registration.username, registration.target?.name].filter(Boolean).join(" · ") : creating ? "" :
     [selected.username, selected.name, selected.website || selected.domain].filter(Boolean).join(" · ");
   byId("userField").hidden = !creating;
-  byId("spaceField").hidden = !creating && !signup;
+  byId("spaceField").hidden = !creating && (!signup || !!registration.target);
   toggleSpace(false);
   byId("passwordField").hidden = byId("passwordTools").hidden = otp || signup;
   updateControls();
@@ -253,8 +261,13 @@ controls.onsubmit = async event => {
   }
   shortKey.value = "";
   if (mode === "registration") {
+    if (registration.target) {
+      values.accountId = registration.target.accountId;
+      values.entryId = registration.target.id;
+    }
     const result = await request("popup-registration-save", { ...values, token: registration.token });
-    if (result?.type === "saved") await finishRegistration("已保存到保险库。");
+    if (result?.type === "unchanged") await finishRegistration("密码没有变化。");
+    else if (result?.type === "saved") await finishRegistration("已保存到保险库。");
     else shortKey.focus();
     return;
   }
@@ -302,10 +315,53 @@ async function initializePopup(key) {
   byId("connection").hidden = false;
   byId("unlock").hidden = true;
   byId("space").replaceChildren(new Option("不指定空间", ""), ...result.spaces.map(name => new Option(name, name)));
-  if (!registration) return loadAccounts();
+  if (!registration) {
+    byId("globalSearch").hidden = false;
+    return loadAccounts();
+  }
+  const matches = await request("popup-list");
+  if (matches?.url !== url || !["candidates", "noMatch"].includes(matches.type)) {
+    byId("retry").hidden = false;
+    return false;
+  }
+  const existing = (matches.candidates || []).filter(c => c.username === registration.username);
+  if (existing.length === 1) registration.target = existing[0];
+  if (existing.length > 1) {
+    await request("popup-registration-dismiss", { token: registration.token });
+    await loadAccounts();
+    byId("globalSearch").hidden = false;
+    status("有多个同名账号，请手动选择需要更新的账号。");
+    return true;
+  }
   showForm("registration");
   return true;
 }
+
+byId("globalSearch").onsubmit = async event => {
+  event.preventDefault();
+  const output = byId("globalResults");
+  output.replaceChildren();
+  const result = await request("popup-search", { query: byId("globalQuery").value });
+  if (result?.type !== "candidates") return;
+  for (const account of result.candidates) {
+    if (!/^https?:\/\//i.test(account.website)) continue;
+    const link = document.createElement("button");
+    link.className = "text";
+    link.style.display = "block";
+    link.textContent = [account.name, account.username, account.domain, "↗"].join(" · ");
+    link.onclick = () => chrome.tabs.create({ url: account.website });
+    output.append(link);
+  }
+  status(output.children.length ? "选择账号打开对应网站，当前页面不会被填充。" : "没有找到匹配网站。");
+};
+byId("strong").onclick = async () => {
+  showForm("create");
+  await byId("generate").onclick();
+};
+byId("assist").onclick = async () => {
+  const result = await request("popup-assist");
+  if (result?.type === "armed") status("已开启 2 分钟。提交后仅临时保留 60 秒，确认后才写入密码箱。");
+};
 
 byId("unlock").onsubmit = async event => {
   event.preventDefault();
