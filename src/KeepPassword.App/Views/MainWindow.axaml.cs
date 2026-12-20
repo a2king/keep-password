@@ -90,6 +90,8 @@ public partial class MainWindow : Window
         };
         BreachRoot.Checker = token => View?.CheckBreachesAsync(token)
             ?? Task.FromResult<IReadOnlyList<BreachFinding>>([]);
+        VaultRoot.SizeChanged += (_, _) => UpdateViewportLimits();
+        ItemsListPane.SizeChanged += (_, _) => UpdateSearchToolbar();
         AccountScroller.SizeChanged += (_, _) => UpdateAccountColumns();
         UpdateThemeButtonState(ThemeManager.CurrentTheme);
         UpdateMotionPreference();
@@ -450,6 +452,23 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UpdateViewportLimits()
+    {
+        var height = VaultRoot.Bounds.Height;
+        VaultRoot.Classes.Set("short-window", height < 680);
+        // Leave space for both expanded filters, the toolbar and at least one card.
+        const double rowPitch = 44;
+        var rows = Math.Clamp(Math.Floor((height - 424) / (2 * rowPitch)), 2, 5);
+        KindViewport.MaxHeight = TagViewport.MaxHeight = rows * rowPitch + 4;
+    }
+
+    private void UpdateSearchToolbar()
+    {
+        var compact = ItemsListPane.Bounds.Width < 620;
+        SpaceSelector.Width = compact ? 112 : 190;
+        SearchBox.Watermark = compact ? "搜索名称、账号或拼音" : "搜索名称、账号或拼音，空格组合关键词";
+    }
+
     private void UpdateAccountColumns()
     {
         var width = AccountScroller.Bounds.Width - AccountScroller.Padding.Left - AccountScroller.Padding.Right;
@@ -524,6 +543,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            (list == KindFiltersList ? KindViewport : TagViewport).Offset = default;
             list.Height = 48;
         }
 
@@ -543,6 +563,7 @@ public partial class MainWindow : Window
     {
         _kindFiltersExpanded = false;
         _tagFiltersExpanded = false;
+        KindViewport.Offset = TagViewport.Offset = default;
         KindFiltersList.Height = 48;
         TagFiltersList.Height = 48;
         KindFiltersCollapsedIcon.IsVisible = true;

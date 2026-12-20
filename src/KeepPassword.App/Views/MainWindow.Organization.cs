@@ -96,7 +96,7 @@ public partial class MainWindow
                         history.Select(p => p.ReplacedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")).ToArray(), "查看");
                     if (choice < 0 || !Ready()) return;
                     previous = history[choice];
-                    var secret = new TextBox { IsReadOnly = true, PasswordChar = '●', Text = previous.Password };
+                    var secret = new ProtectedTextBox { IsReadOnly = true, PasswordChar = '●', Text = previous.Password };
                     var reveal = new CheckBox { Content = "显示历史密码" };
                     reveal.Click += (_, _) => secret.RevealPassword = reveal.IsChecked == true;
                     if (!await Dialogs.ShowAsync(this, "历史密码", "当前密码会保留在历史中。", true, "恢复此密码",

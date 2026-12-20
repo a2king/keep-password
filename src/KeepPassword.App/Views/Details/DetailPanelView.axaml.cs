@@ -649,7 +649,7 @@ public partial class DetailPanelView : UserControl
     {
         var sourceAtOpen = _source;
         var accountAtOpen = _presentation?.CurrentAccount;
-        var result = new TextBox { IsReadOnly = true, MinWidth = 240, FontSize = 14 };
+        var result = new ProtectedTextBox { IsReadOnly = true, MinWidth = 240, FontSize = 14 };
         result.Bind(TextBox.FontFamilyProperty, this.GetResourceObservable("Detail.Font.Mono"));
         var lengthLabel = new TextBlock();
         var length = new Slider { Minimum = 8, Maximum = 64, Value = 16, TickFrequency = 1, IsSnapToTickEnabled = true };

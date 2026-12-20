@@ -86,7 +86,7 @@
 
           <StackPanel IsVisible="{Binding ShowKeyRecovery}" Spacing="8">
             <TextBlock Text="加密密钥" Classes="label" />
-            <TextBox x:Name="RecoveryKeyBox" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Watermark="粘贴完整的 KP2- 加密密钥" />
+            <views:ProtectedTextBox x:Name="RecoveryKeyBox" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Watermark="粘贴完整的 KP2- 加密密钥" />
             <Button Classes="soft" Content="选择密钥文件…" Click="OnChooseRecoveryKey" HorizontalAlignment="Left" />
           </StackPanel>
           <StackPanel IsVisible="{Binding ShowLegacyRecovery}">
@@ -95,11 +95,11 @@
             </Border>
             <CheckBox Content="我理解重置会显著降低安全性，仍要继续" IsChecked="{Binding RiskAcknowledged}" Margin="0,4,0,0" />
             <TextBlock Text="{Binding RecoveryQuestion1}" Classes="label" TextWrapping="Wrap" />
-            <TextBox x:Name="RecoverAnswer1Box" PasswordChar="•" views:PasswordReveal.IsEnabled="True" />
+            <views:ProtectedTextBox x:Name="RecoverAnswer1Box" PasswordChar="•" views:PasswordReveal.IsEnabled="True" />
             <TextBlock Text="{Binding RecoveryQuestion2}" Classes="label" TextWrapping="Wrap" />
-            <TextBox x:Name="RecoverAnswer2Box" PasswordChar="•" views:PasswordReveal.IsEnabled="True" />
+            <views:ProtectedTextBox x:Name="RecoverAnswer2Box" PasswordChar="•" views:PasswordReveal.IsEnabled="True" />
             <TextBlock Text="{Binding RecoveryQuestion3}" Classes="label" TextWrapping="Wrap" />
-            <TextBox x:Name="RecoverAnswer3Box" PasswordChar="•" views:PasswordReveal.IsEnabled="True" />
+            <views:ProtectedTextBox x:Name="RecoverAnswer3Box" PasswordChar="•" views:PasswordReveal.IsEnabled="True" />
           </StackPanel>
 
           <TextBlock Text="{Binding MasterLabel}" Classes="label" IsVisible="{Binding ShowMaster}" />
@@ -108,14 +108,14 @@
               <TranslateTransform />
             </Border.RenderTransform>
             <Grid ColumnDefinitions="*,Auto,Auto">
-              <TextBox x:Name="MasterBox"
+              <views:ProtectedTextBox x:Name="MasterBox"
                        Classes="bare mono"
                        views:AsciiInput.IsEnabled="True"
                        PasswordChar="•"
                        views:PasswordReveal.IsEnabled="True"
                        Watermark="{Binding MasterWatermark}"
                        IsVisible="{Binding ShowMaster}" />
-              <TextBox x:Name="UnlockShortBox"
+              <views:ProtectedTextBox x:Name="UnlockShortBox"
                        Classes="bare mono"
                        views:AsciiInput.IsEnabled="True"
                        PasswordChar="•"
@@ -155,26 +155,26 @@
 
           <StackPanel IsVisible="{Binding ShowCreateShort}">
             <TextBlock Text="短密钥" Classes="label" />
-            <TextBox x:Name="ShortBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Watermark="之后每次用它解锁" Classes="mono" />
+            <views:ProtectedTextBox x:Name="ShortBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Watermark="之后每次用它解锁" Classes="mono" />
             <TextBlock Text="确认短密钥" Classes="label" />
-            <TextBox x:Name="ConfirmShortBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Classes="mono" />
+            <views:ProtectedTextBox x:Name="ConfirmShortBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Classes="mono" />
           </StackPanel>
 
           <StackPanel IsVisible="{Binding ShowKeyUnlock}">
             <TextBlock Text="本机短密钥" Classes="label" />
-            <TextBox x:Name="KeyUnlockShortBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Watermark="为此设备设置短密钥" Classes="mono" />
+            <views:ProtectedTextBox x:Name="KeyUnlockShortBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Watermark="为此设备设置短密钥" Classes="mono" />
             <TextBlock Text="确认短密钥" Classes="label" />
-            <TextBox x:Name="KeyUnlockConfirmShortBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Classes="mono" />
+            <views:ProtectedTextBox x:Name="KeyUnlockConfirmShortBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Classes="mono" />
           </StackPanel>
 
           <!-- ConfirmMasterBox / RecoverConfirmBox kept for v1/v2 recovery paths -->
           <StackPanel IsVisible="False">
-            <TextBox x:Name="ConfirmMasterBox" />
+            <views:ProtectedTextBox x:Name="ConfirmMasterBox" PasswordChar="•" />
           </StackPanel>
 
           <StackPanel IsVisible="{Binding IsRecovering}">
             <TextBlock Text="确认" Classes="label" />
-            <TextBox x:Name="RecoverConfirmBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Classes="mono" />
+            <views:ProtectedTextBox x:Name="RecoverConfirmBox" views:AsciiInput.IsEnabled="True" PasswordChar="•" views:PasswordReveal.IsEnabled="True" Classes="mono" />
           </StackPanel>
 
           <StackPanel IsVisible="{Binding !IsQuick}" Margin="0,20,0,0" Spacing="10">

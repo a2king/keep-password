@@ -15,6 +15,10 @@ public sealed partial class QuickSearchWindow : Window
 {
     private const string KeyboardHint = "↑ ↓ 选择    Ctrl+U 用户名    Ctrl+P 密码    Ctrl+T 验证码    Ctrl+K 操作";
     private const double ResultRowHeight = 58;
+
+    internal static double ResultHeightLimit(double workingHeight) =>
+        ResultRowHeight * Math.Clamp(Math.Floor((workingHeight * 0.68 - 125) / ResultRowHeight), 1, 6);
+
     private RecentUsage? _recent;
     private bool _showRecent;
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(65) };
@@ -69,7 +73,7 @@ public sealed partial class QuickSearchWindow : Window
                 var bounds = screen.WorkingArea;
                 var width = (int)Math.Round(Width * screen.Scaling);
                 Position = new PixelPoint(bounds.X + (bounds.Width - width) / 2, bounds.Y + bounds.Height / 5);
-                ResultsList.MaxHeight = Math.Min(336, Math.Max(90, bounds.Height / screen.Scaling * 0.68 - 125));
+                ResultsList.MaxHeight = ResultHeightLimit(bounds.Height / screen.Scaling);
             }
             SearchBox.Focus();
         };

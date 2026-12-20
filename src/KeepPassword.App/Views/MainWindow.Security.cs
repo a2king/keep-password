@@ -36,7 +36,7 @@ public partial class MainWindow
         _workingOnSecurity = true;
         var vault = session.VaultPath;
         var label = DeviceUnlock.Label;
-        var input = new TextBox { PasswordChar = '●', Watermark = "当前短密钥" };
+        var input = new ProtectedTextBox { PasswordChar = '●', Watermark = "当前短密钥" };
         try
         {
             if (DeviceUnlock.Enabled(vault))

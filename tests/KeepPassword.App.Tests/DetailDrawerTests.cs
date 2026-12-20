@@ -16,6 +16,38 @@ namespace KeepPassword.App.Tests;
 
 public class DetailDrawerTests
 {
+    [AvaloniaTheory]
+    [InlineData(1040, 600)]
+    [InlineData(1360, 800)]
+    [InlineData(1920, 1080)]
+    public async Task ExpandedFiltersKeepAccountListAndLockButtonAccessible(int width, int height)
+    {
+        using var fixture = await DrawerFixture.CreateAsync(60, 42);
+        var window = fixture.Window;
+        window.Width = width;
+        window.Height = height;
+        await fixture.WaitUntilAsync(() => window.ClientSize == new Size(width, height));
+        fixture.ClickEntry(fixture.First.Id);
+        await fixture.WaitUntilAsync(() => fixture.IsOpen);
+        var button = window.FindControl<Button>("VaultLockButton")!;
+        var bottom = button.TranslatePoint(new Point(0, button.Bounds.Height), window)!.Value.Y;
+        Assert.True(bottom <= height, $"Lock button bottom {bottom} exceeds height {height}");
+        Assert.True(window.FindControl<TextBox>("SearchBox")!.Bounds.Width >= 220);
+        foreach (var toggle in new[] { "KindFiltersToggleButton", "TagFiltersToggleButton" })
+        {
+            window.FindControl<Button>(toggle)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.True(fixture.List.Bounds.Height >= 160, $"Only {fixture.List.Bounds.Height} left after {toggle}");
+        }
+        var tags = window.FindControl<ScrollViewer>("TagViewport")!;
+        Assert.True(tags.Extent.Height > tags.Viewport.Height);
+        tags.ScrollToEnd();
+        window.UpdateLayout();
+        Assert.True(tags.Offset.Y > 0);
+        window.FindControl<Button>("TagFiltersToggleButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(0, tags.Offset.Y);
+    }
+
     [AvaloniaFact]
     public async Task PersonalTemplatesSaveAndRemaskInTheDrawer()
     {

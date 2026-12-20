@@ -10,7 +10,7 @@
   <Window.Styles>
     <Style Selector="ListBox.quick-results ListBoxItem">
       <Setter Property="Height" Value="58" />
-      <Setter Property="Margin" Value="0" />
+      <Setter Property="Margin" Value="0,0,4,0" />
       <Setter Property="Padding" Value="11,7" />
     </Style>
     <Style Selector="Button.row-action /template/ ContentPresenter#PART_ContentPresenter, Button#RecentButton /template/ ContentPresenter#PART_ContentPresenter">
@@ -52,7 +52,7 @@
         </Grid>
         <StackPanel x:Name="SearchResults" IsVisible="False">
           <Border Height="1" Background="{DynamicResource Kp.BorderSubtle}" />
-          <ListBox x:Name="ResultsList" Classes="quick-results" Margin="8,6" MaxHeight="336"
+          <ListBox x:Name="ResultsList" Classes="quick-results" Margin="8,6,4,6" MaxHeight="348" ScrollViewer.AllowAutoHide="False"
                    IsVisible="False" Background="Transparent" BorderThickness="0"
                    ItemContainerTheme="{StaticResource CardItemTheme}"
                    AutomationProperties.Name="搜索结果"
@@ -125,7 +125,7 @@
           <TextBlock x:Name="AuthorizationContext" Classes="muted" TextTrimming="CharacterEllipsis" />
         </StackPanel>
         <StackPanel Spacing="6">
-          <TextBox x:Name="ShortKeyBox" Watermark="输入短密钥" PasswordChar="•" Classes="mono"
+          <views:ProtectedTextBox x:Name="ShortKeyBox" Watermark="输入短密钥" PasswordChar="•" Classes="mono"
                    AutomationProperties.Name="短密钥" views:AsciiInput.IsEnabled="True" />
           <TextBlock x:Name="AuthorizationError" Foreground="{DynamicResource Kp.Danger}"
                      FontSize="12" TextWrapping="Wrap" IsVisible="False" />

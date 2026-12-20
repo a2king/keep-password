@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -13,6 +15,14 @@ namespace KeepPassword.App.Tests;
 
 public class QuickSearchWindowTests
 {
+    [Theory]
+    [InlineData(400, 2)]
+    [InlineData(600, 4)]
+    [InlineData(800, 6)]
+    [InlineData(1080, 6)]
+    public void PopupUsesWholeRows(double workingHeight, int rows) =>
+        Assert.Equal(58 * rows, QuickSearchWindow.ResultHeightLimit(workingHeight));
+
     [Fact]
     public void PersonalFieldsNeverEnterTheSearchIndex()
     {
@@ -252,7 +262,18 @@ public class QuickSearchWindowTests
             search.Text = "批量条目";
             await WaitForAsync(() => results.ItemCount == 30);
             window.UpdateLayout();
-            Assert.InRange(results.GetVisualDescendants().OfType<ListBoxItem>().Count(), 1, 29);
+            var rows = results.GetVisualDescendants().OfType<ListBoxItem>().ToList();
+            Assert.InRange(rows.Count, 1, 29);
+            var bar = results.GetVisualDescendants().OfType<ScrollBar>().Single(b =>
+                b.Orientation == Avalonia.Layout.Orientation.Vertical && b.IsVisible);
+            Assert.InRange(results.Bounds.Height, 58, 348);
+            Assert.Equal(0, results.Bounds.Height % 58);
+            var trackLeft = bar.TranslatePoint(default, results)!.Value.X;
+            Assert.All(rows.Where(row => row.Bounds.Width > 0), row =>
+            {
+                var right = row.TranslatePoint(new Point(row.Bounds.Width, 0), results)!.Value.X;
+                Assert.True(trackLeft - right >= 4, $"Card ends at {right}, scrollbar starts at {trackLeft}");
+            });
             search.Text = "";
             await WaitForAsync(() => !results.IsVisible);
             Assert.Equal(0, results.ItemCount);
