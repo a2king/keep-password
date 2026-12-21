@@ -6,6 +6,33 @@ namespace KeepPassword.Core.Vault;
 
 public sealed partial class VaultSession
 {
+    internal byte[] CreateDeviceGrant(string shortKey)
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            if (_shortWrap is null || _deviceQuick) throw new InvalidOperationException("请先设置本机短密钥。");
+            if (!VerifyShortKey(shortKey)) throw new CredentialRejectedException("短密钥不正确。");
+            return Crypto.Argon2Id.Derive(shortKey, _shortWrap.Profile, _shortWrap.Salt);
+        }
+    }
+
+    public (int Active, int Archived, int Trashed, int Pending) InspectBackup(string path)
+    {
+        using var file = File.OpenRead(path);
+        if (file.Length > 256 * 1024 * 1024) throw new InvalidDataException("备份超过 256 MB，无法在此检查。");
+        var contents = new byte[checked((int)file.Length)];
+        file.ReadExactly(contents);
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            var (_, records, _) = VaultStore.DecodeObjectBackup(contents, _dataKey);
+            var timestamps = records.ToDictionary(x => x.Id, x => x.UpdatedAt);
+            return (records.Count(x => x.Active), records.Count(x => x.IsArchived), records.Count(x => x.InTrash),
+                _entries.Count(x => !timestamps.TryGetValue(x.Id, out var stamp) || x.UpdatedAt > stamp));
+        }
+    }
+
     internal (byte[] Data, byte[] Key) CaptureObjectBackup()
     {
         lock (_gate)

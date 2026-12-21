@@ -120,6 +120,30 @@ public sealed class UnlockViewModel : ViewModelBase
         }
     }
 
+    public bool ShowDeviceUnlock => ShowShortUnlock && Services.DeviceUnlock.Enabled(_path);
+    public string DeviceLabel => $"使用 {Services.DeviceUnlock.Label} 解锁";
+
+    internal async Task<bool> SubmitDeviceAsync(nint handle)
+    {
+        if (IsBusy || !ShowDeviceUnlock) return false;
+        var vault = _path;
+        Error = "";
+        IsBusy = true;
+        try
+        {
+            var session = await Task.Run(() => Services.DeviceUnlock.Open(_store, vault, handle));
+            if (_path != vault || !ShowShortUnlock) { session.Dispose(); return false; }
+            Session = session;
+            return true;
+        }
+        catch (Exception)
+        {
+            Error = "系统验证未完成或授权已失效。请用短密钥解锁，可在安全中心重新启用。";
+            return false;
+        }
+        finally { IsBusy = false; }
+    }
+
     public bool ShowShortUnlock => !IsCreate && !IsRecovering && HasShortUnlock && !_useMaster && !_useEncryptionKey;
 
     public bool ShowPairingShort => !IsCreate && !IsRecovering && !HasShortUnlock && !_isLocalKeyVault && !_useEncryptionKey;
@@ -561,6 +585,7 @@ public sealed class UnlockViewModel : ViewModelBase
 
     private void NotifyMode()
     {
+        OnPropertyChanged(nameof(ShowDeviceUnlock));
         OnPropertyChanged(nameof(Hint));
         OnPropertyChanged(nameof(ShowMaster));
         OnPropertyChanged(nameof(ShowShortField));

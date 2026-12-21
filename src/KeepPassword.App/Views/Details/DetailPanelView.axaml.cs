@@ -94,7 +94,15 @@ public partial class DetailPanelView : UserControl
         TagsEditor.Toggled += name => _source?.ToggleTag(name);
         SpaceEditor.Created += text => ShowError(_source?.AddSpaceChoice(text));
         TagsEditor.Created += text => ShowError(_source?.AddTagChoice(text));
-        AddHandler(CopyButton.CopiedEvent, (_, args) => Toast.Show(args.Message));
+        AddHandler(CopyButton.CopiedEvent, (_, args) =>
+        {
+            if (_source is { IsNewItem: false } source)
+            {
+                source.Recent.Record(source.DetailId, _presentation?.CurrentAccount?.Id);
+                source.RefreshRecentOrder();
+            }
+            Toast.Show(args.Message);
+        });
         AddHandler(KeyDownEvent, OnPanelKeyDown, RoutingStrategies.Bubble);
         AttachedToVisualTree += (_, _) =>
         {
@@ -563,6 +571,10 @@ public partial class DetailPanelView : UserControl
         if (source.Kind == VaultItemKind.Database && DatabaseConnection(false) is not null)
             actions.Add(new("复制连接串", "Detail.Icon.Database", modifiers => CopyAsync(DatabaseConnection(modifiers.HasFlag(KeyModifiers.Shift)),
                 modifiers.HasFlag(KeyModifiers.Shift), modifiers.HasFlag(KeyModifiers.Shift) ? "已复制（含密码），30 秒后清除" : "连接串已复制"), "复制连接串；按住 Shift 包含密码"));
+        var jdbc = DetailQuickActionFormatter.JdbcUrl(source.SelectedDriver?.Code,
+            FieldValue(FieldKeys.Host), FieldValue(FieldKeys.Port), FieldValue(FieldKeys.Database));
+        if (jdbc is not null)
+            actions.Add(new("复制 JDBC URL", "Detail.Icon.Database", _ => CopyAsync(jdbc, false, "JDBC URL 已复制")));
         if (account is { ShowTotp: true } && TotpGenerator.TryParseSecret(account.TotpField.Value, out _))
             actions.Add(new("复制验证码", "Detail.Icon.Copy", _ => CopyTotpAsync()));
         QuickActions.SetActions(actions);
@@ -590,7 +602,15 @@ public partial class DetailPanelView : UserControl
     private async Task CopyAsync(string? value, bool sensitive, string message)
     {
         if (string.IsNullOrEmpty(value)) return;
+        var source = _source;
+        var entryId = source?.DetailId;
+        var accountId = _presentation?.CurrentAccount?.Id;
         var copied = await ClipboardService.CopyAsync(TopLevel.GetTopLevel(this), value, sensitive);
+        if (copied && source is not null && source == _source && entryId is Guid id && !source.IsNewItem)
+        {
+            source.Recent.Record(id, accountId);
+            source.RefreshRecentOrder();
+        }
         if (_source is not null) Toast.Show(copied ? message : "复制失败，请重试");
     }
     private void ShowError(string? error) { if (!string.IsNullOrEmpty(error)) Toast.Show(error); }
@@ -629,7 +649,7 @@ public partial class DetailPanelView : UserControl
     {
         var sourceAtOpen = _source;
         var accountAtOpen = _presentation?.CurrentAccount;
-        var result = new TextBox { IsReadOnly = true, MinWidth = 240, FontSize = 14 };
+        var result = new ProtectedTextBox { IsReadOnly = true, MinWidth = 240, FontSize = 14 };
         result.Bind(TextBox.FontFamilyProperty, this.GetResourceObservable("Detail.Font.Mono"));
         var lengthLabel = new TextBlock();
         var length = new Slider { Minimum = 8, Maximum = 64, Value = 16, TickFrequency = 1, IsSnapToTickEnabled = true };

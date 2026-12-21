@@ -24,11 +24,19 @@ public sealed class AutofillRequest
 
     public string? ClientToken { get; init; }
 
+    public string? Browser { get; init; }
+
     public Guid? EntryId { get; init; }
 
     public Guid? AccountId { get; init; }
 
     public string? ShortKey { get; init; }
+
+    public string? Username { get; init; }
+
+    public string? Password { get; init; }
+
+    public string? Space { get; init; }
 }
 
 public sealed class AutofillCandidate
@@ -39,6 +47,10 @@ public sealed class AutofillCandidate
 
     public required string Name { get; init; }
 
+    public int? RecentRank { get; set; }
+
+    public bool HasTotp { get; init; }
+
     public required string Username { get; init; }
 
     public string AccountNote { get; init; } = "";
@@ -46,6 +58,10 @@ public sealed class AutofillCandidate
     public required string Domain { get; init; }
 
     public string KindName { get; init; } = "";
+
+    public string? Website { get; init; }
+
+    public string MatchMode { get; init; } = "";
 }
 
 public sealed class DetectedPasswordField
@@ -73,7 +89,7 @@ public sealed class AutofillDecision
 
     public required Guid AccountId { get; init; }
 
-    public required string ShortKey { get; init; }
+    public string? ShortKey { get; init; }
 }
 
 public interface IAutofillPrompter
@@ -81,7 +97,6 @@ public interface IAutofillPrompter
     Task<AutofillDecision?> PromptAsync(
         AutofillRequest request,
         IReadOnlyList<AutofillCandidate> matches,
-        Func<string, bool> verifyShortKey,
         CancellationToken cancellationToken);
 }
 

@@ -29,6 +29,7 @@ public static partial class NativeHostRegistration
     {
         var origins = new List<string>();
         AddId(origins, BrowserExtensionLinks.EdgeCrxId);
+        AddId(origins, BrowserExtensionLinks.ChromeStoreExtensionId);
         AddId(origins, BrowserExtensionLinks.SideloadExtensionId);
         if (existing is null)
         {
@@ -50,31 +51,6 @@ public static partial class NativeHostRegistration
         }
 
         return origins;
-    }
-
-    /// <summary>重新写入 Edge / Chrome 的本机连接，并认领已经安装的扩展。</summary>
-    public static string RepairInstalledHost()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return "这项修复只在 Windows 上可用。";
-        }
-
-        var host = Path.Combine(AppContext.BaseDirectory, "KeepPassword.NativeHost.exe");
-        if (!File.Exists(host))
-        {
-            return "找不到本机连接程序，请重新安装 Keep Password。";
-        }
-
-        try
-        {
-            Register(host);
-            return "已重新注册 Edge 扩展连接。请完全退出并重新打开 Edge 后再试。";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            return "注册失败：" + ex.Message;
-        }
     }
 
     /// <summary>当前程序目录里有 Native Host 时写入注册表。失败时不打断启动。</summary>

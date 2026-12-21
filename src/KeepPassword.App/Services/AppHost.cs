@@ -8,6 +8,7 @@ using KeepPassword.App.Views;
 using KeepPassword.Core.Autofill;
 using KeepPassword.Core.Install;
 using KeepPassword.Core.Messaging;
+using KeepPassword.Core.Security;
 using KeepPassword.Core.Vault;
 
 namespace KeepPassword.App.Services;
@@ -25,8 +26,10 @@ public sealed class AppHost : IDisposable
     private readonly InstanceActivation _activation;
     private readonly CloudSyncCoordinator _cloudSync = new();
     private VaultSession? _session;
+    private int _sessionVersion;
     private MainWindow? _main;
-    private IDisposable? _hotkey;
+    private QuickSearchWindow? _quickSearch;
+    private (string Path, IReadOnlyList<QuickSearchIndex> Entries)? _lockedSearchIndex;
     private Platform.Mac.MacOsFocusWatcher? _macFocusWatcher;
     private bool _hotkeyPaused;
     private bool _hotkeyBusy;
@@ -74,7 +77,8 @@ public sealed class AppHost : IDisposable
             return;
         }
 
-        InstallHotkey();
+        InstallShortcuts();
+        ShortcutPreferences.Changed += OnShortcutPreferencesChanged;
         if (OperatingSystem.IsMacOS())
         {
             InstallMacFocusWatcher();
@@ -82,25 +86,6 @@ public sealed class AppHost : IDisposable
         }
 
         _ = AppUpdateService.SilentCheckAsync();
-    }
-
-    private void InstallHotkey()
-    {
-        if (!_detector.IsSupported)
-        {
-            return;
-        }
-
-        if (OperatingSystem.IsWindows())
-        {
-            InstallWindowsHotkey();
-            return;
-        }
-
-        if (OperatingSystem.IsMacOS())
-        {
-            InstallMacHotkey();
-        }
     }
 
     private void InstallMacFocusWatcher()
@@ -163,40 +148,165 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private void InstallWindowsHotkey()
+    private void InstallShortcuts()
     {
-        try
+        if (OperatingSystem.IsMacOS() && _detector.IsSupported)
+            Platform.Mac.MacOsPasswordFieldDetector.EnsureAccessibility(prompt: true);
+
+        foreach (var item in ShortcutPreferences.Definitions)
         {
-            var hotkey = new Platform.Windows.WindowsGlobalHotkey();
-            hotkey.Pressed += () => _ = OnHotkeyAsync();
-            _hotkey = hotkey;
-            AutofillHotkeyPreferences.Attach(
-                gesture => hotkey.Register(gesture.Win32Modifiers, gesture.VirtualKey),
-                hotkey.Unregister);
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            _hotkey = null;
+            if (!item.Global || (item.Action == ShortcutAction.Autofill && !_detector.IsSupported))
+                continue;
+
+            try
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    AttachWindowsShortcut(item.Action);
+                }
+                else if (OperatingSystem.IsMacOS())
+                {
+                    var hotkey = new Platform.Mac.MacOsGlobalHotkey((uint)item.Action + 1);
+                    hotkey.Pressed += () => RunGlobalShortcut(item.Action);
+                    ShortcutPreferences.Attach(item.Action, hotkey, hotkey.Register, hotkey.Unregister);
+                }
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException
+                or DllNotFoundException or EntryPointNotFoundException)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
         }
     }
 
-    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
-    private void InstallMacHotkey()
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private void AttachWindowsShortcut(ShortcutAction action)
     {
-        try
+        var hotkey = new Platform.Windows.WindowsGlobalHotkey();
+        hotkey.Pressed += () => RunGlobalShortcut(action);
+        ShortcutPreferences.Attach(action, hotkey,
+            gesture => hotkey.Register(gesture.Win32Modifiers, gesture.VirtualKey), hotkey.Unregister);
+    }
+
+    private void RunGlobalShortcut(ShortcutAction action)
+    {
+        if (_exiting || _locking || _hotkeyPaused || ShortcutPreferences.Capturing
+            || ShortcutPreferences.Get(action) is null) return;
+
+        switch (action)
         {
-            Platform.Mac.MacOsPasswordFieldDetector.EnsureAccessibility(prompt: true);
-            var hotkey = new Platform.Mac.MacOsGlobalHotkey();
-            hotkey.Pressed += () => _ = OnHotkeyAsync();
-            _hotkey = hotkey;
-            AutofillHotkeyPreferences.Attach(
-                gesture => hotkey.Register(gesture),
-                hotkey.Unregister);
+            case ShortcutAction.QuickSearch:
+                ToggleQuickSearch();
+                break;
+            case ShortcutAction.Autofill:
+                _ = OnHotkeyAsync();
+                break;
+            case ShortcutAction.Lock:
+                LockVault();
+                break;
+            case ShortcutAction.ToggleWindow when _main is { } main:
+                if (main.IsActive && main.IsVisible && main.WindowState != WindowState.Minimized)
+                {
+                    if (CanHideToTray) main.Hide();
+                    else main.WindowState = WindowState.Minimized;
+                }
+                else ShowFromTray();
+                break;
+            case ShortcutAction.Generator or ShortcutAction.Totp when _session is { IsUnlocked: true }:
+                ShowFromTray();
+                _main?.OpenShortcutPage(action);
+                break;
+            case ShortcutAction.Generator or ShortcutAction.Totp:
+                ShowFromTray();
+                break;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+    }
+
+    private void OnShortcutPreferencesChanged()
+    {
+        if (!ShortcutPreferences.LockedQuickSearch)
         {
-            _hotkey = null;
+            _lockedSearchIndex = null;
+            if (_session is not { IsUnlocked: true }) _quickSearch?.Close();
+        }
+
+        _main?.RefreshShortcutHints();
+    }
+
+    private void ToggleQuickSearch()
+    {
+        if (_quickSearch is { } existing) existing.Close();
+        else ShowQuickSearch();
+    }
+
+    private void ShowQuickSearch()
+    {
+        if (_locking || _exiting || _hotkeyPaused || ShortcutPreferences.Capturing) return;
+        if (_session is not { IsUnlocked: true } && !ShortcutPreferences.LockedQuickSearch)
+        {
+            ShowFromTray();
+            return;
+        }
+
+        if (_quickSearch is { } existing)
+        {
+            existing.Activate();
+            return;
+        }
+
+        var path = _location.VaultFile;
+        var window = _session is { IsUnlocked: true } session
+            ? new QuickSearchWindow(session)
+            : new QuickSearchWindow(!DesktopPreferences.Current.PrivateLockedSearch
+                && _lockedSearchIndex is { } cached && cached.Path == path ? cached.Entries : null,
+                (shortKey, read) => ReadLockedSearchAsync(path, shortKey, read));
+        _quickSearch = window;
+        window.Closed += (_, _) => _quickSearch = null;
+        window.Show();
+        window.Activate();
+    }
+
+    private async Task<object?> ReadLockedSearchAsync(string path, string shortKey, Func<VaultSession, object?> read)
+    {
+        if (path != _location.VaultFile || _exiting || !ShortcutPreferences.LockedQuickSearch)
+            throw new InvalidOperationException("保险库已切换，请重新打开快捷搜索。");
+        if (!File.Exists(path))
+            throw new InvalidOperationException("请先在主窗口创建或打开保险库。");
+        var window = _quickSearch;
+        if (_session is { IsUnlocked: true } active)
+            return read(active);
+        var session = await UnlockSharedAsync(shortKey, window, CancellationToken.None);
+        return read(session);
+    }
+
+    private async Task<VaultSession> UnlockSharedAsync(string shortKey, QuickSearchWindow? source, CancellationToken cancellationToken)
+    {
+        var path = _location.VaultFile;
+        var version = _sessionVersion;
+        if (_main?.CanUnlockExternally != true || _locking || _exiting || _session is not null)
+            throw new InvalidOperationException("请先完成客户端的保险库设置或解锁操作。");
+        if (!_gate.TryEnter("shared-unlock", out var lease) || lease is null)
+            throw new InvalidOperationException("暂时无法验证短密钥，请稍后再试。");
+
+        using (lease)
+        {
+            var session = await Task.Run(() => _store.UnlockWithShortKey(path, shortKey), cancellationToken);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (version != _sessionVersion || path != _location.VaultFile || _locking || _exiting
+                    || _main?.CanUnlockExternally != true || _session is not null
+                    || (source is not null && (source != _quickSearch || !source.IsAuthorizing || !ShortcutPreferences.LockedQuickSearch)))
+                    throw new InvalidOperationException("保险库状态已变化，请重试。");
+                if (session.NeedsKeyFileSave)
+                    throw new InvalidOperationException("请先在客户端保存加密密钥文件。");
+                BeginSession(session, source);
+                return session;
+            }
+            finally
+            {
+                if (_session != session) session.Dispose();
+            }
         }
     }
 
@@ -251,8 +361,8 @@ public sealed class AppHost : IDisposable
                 if (_main is not null)
                 {
                     var tip = OperatingSystem.IsMacOS()
-                        ? $"请先点击目标程序的密码框，再按 {AutofillHotkeyPreferences.Current}。若仍无法识别，请确认已开启辅助功能权限；自绘控件可从保险库复制密码。浏览器网页请使用浏览器扩展。"
-                        : $"请先点击目标程序的密码框，再按 {AutofillHotkeyPreferences.Current}。浏览器里的网页请使用浏览器扩展；自绘或未开放辅助功能的输入框无法识别，可以从保险库复制密码。";
+                        ? $"请先点击目标程序的密码框，再按 {ShortcutPreferences.Get(ShortcutAction.Autofill)}。若仍无法识别，请确认已开启辅助功能权限；自绘控件可从保险库复制密码。浏览器网页请使用浏览器扩展。"
+                        : $"请先点击目标程序的密码框，再按 {ShortcutPreferences.Get(ShortcutAction.Autofill)}。浏览器里的网页请使用浏览器扩展；自绘或未开放辅助功能的输入框无法识别，可以从保险库复制密码。";
                     await Dialogs.AlertAsync(_main, "没有识别到密码框", tip);
                 }
 
@@ -272,7 +382,8 @@ public sealed class AppHost : IDisposable
     private void ShowShell()
     {
         _main = new MainWindow(_store, _location, _detector.IsSupported, PauseWatcher, _cloudSync);
-        _main.Unlocked += BeginSession;
+        _main.Unlocked += session => BeginSession(session, null);
+        _main.QuickSearchRequested += ToggleQuickSearch;
         _main.LockRequested += (_, _) => LockVault();
         _main.Closing += OnMainClosing;
         _desktop.MainWindow = _main;
@@ -309,8 +420,12 @@ public sealed class AppHost : IDisposable
         }, DispatcherPriority.Background);
     }
 
-    private void BeginSession(VaultSession session)
+    private void BeginSession(VaultSession session, QuickSearchWindow? source)
     {
+        _sessionVersion++;
+        if (source is null) _quickSearch?.Close();
+        else source.AttachSession(session);
+        _lockedSearchIndex = null;
         _session = session;
         AutofillIndexStore.Write(session.VaultPath, session.Entries);
         _cloudSync.Attach(session);
@@ -324,7 +439,9 @@ public sealed class AppHost : IDisposable
         _autoLock.Dispose();
         _macFocusWatcher?.Dispose();
         _macFocusWatcher = null;
-        _hotkey?.Dispose();
+        ShortcutPreferences.Changed -= OnShortcutPreferencesChanged;
+        ShortcutPreferences.DetachAll();
+        _quickSearch?.Close();
         _server.Dispose();
         _session?.Dispose();
         _activation.Dispose();
@@ -344,7 +461,7 @@ public sealed class AppHost : IDisposable
         }
 
         e.Cancel = true;
-        if (CanHideToTray)
+        if (CanHideToTray && DesktopPreferences.Current.HideToTray)
         {
             _main.Hide();
             return;
@@ -376,6 +493,7 @@ public sealed class AppHost : IDisposable
 
     private void LockVault()
     {
+        _sessionVersion++;
         if (_locking || _session is null)
         {
             return;
@@ -386,6 +504,9 @@ public sealed class AppHost : IDisposable
         try
         {
             _autoLock.Stop();
+            _quickSearch?.Close();
+            _lockedSearchIndex = ShortcutPreferences.LockedQuickSearch && !DesktopPreferences.Current.PrivateLockedSearch
+                ? (session.VaultPath, QuickSearchIndex.Capture(session.Entries)) : null;
             if (_main is not null)
             {
                 foreach (var owned in _main.OwnedWindows.ToArray())
@@ -428,6 +549,9 @@ public sealed class AppHost : IDisposable
             var exit = new NativeMenuItem("退出");
             exit.Click += (_, _) => Shutdown();
             menu.Items.Add(show);
+            var search = new NativeMenuItem("快捷搜索");
+            search.Click += (_, _) => ShowQuickSearch();
+            menu.Items.Add(search);
             menu.Items.Add(lockItem);
             menu.Items.Add(new NativeMenuItemSeparator());
             menu.Items.Add(exit);
@@ -464,8 +588,8 @@ public sealed class AppHost : IDisposable
     {
         _exiting = true;
         _autoLock.Stop();
-        _hotkey?.Dispose();
-        _hotkey = null;
+        ShortcutPreferences.DetachAll();
+        _quickSearch?.Close();
         _session?.Lock();
         _session = null;
         if (_main is not null)
@@ -489,11 +613,20 @@ public sealed class AppHost : IDisposable
             return AutofillProtocol.Serialize(AutofillResponse.Error("无法识别的消息。"));
         }
 
+        _main?.RecordBrowserContact(request.Browser);
+
         if (request.Operation == "discover-candidates")
         {
             if (_session is { IsUnlocked: true } unlocked)
             {
-                return AutofillProtocol.Serialize(AutofillCoordinator.DiscoverCandidates(unlocked, request));
+                var discovered = AutofillCoordinator.DiscoverCandidates(unlocked, request);
+                var recent = RecentUsage.For(unlocked);
+                foreach (var candidate in discovered.Candidates ?? [])
+                {
+                    var rank = recent.Rank(candidate.Id, candidate.AccountId);
+                    if (rank != int.MaxValue) candidate.RecentRank = rank;
+                }
+                return AutofillProtocol.Serialize(discovered);
             }
 
             var cached = AutofillIndexStore.Match(_location.VaultFile, request, out var available);
@@ -507,17 +640,93 @@ public sealed class AppHost : IDisposable
                 : AutofillResponse.CandidatesList(cached));
         }
 
-        if (request.Operation == "fill-candidate")
+        if (request.Operation == "browser-generate")
         {
-            if (_session is { IsUnlocked: true } unlocked)
+            return AutofillProtocol.Serialize(new AutofillResponse
             {
-                return AutofillProtocol.Serialize(AutofillCoordinator.FillCandidate(unlocked, request));
+                Type = "generated",
+                Password = PasswordGenerator.Generate(new PasswordGeneratorOptions { Length = 20, Symbols = true })
+            });
+        }
+
+        if (request.Operation is "browser-spaces" or "browser-save" or "browser-update" or "fill-candidate" or "fill-otp"
+            && _session is not { IsUnlocked: true })
+        {
+            if (string.IsNullOrEmpty(request.ShortKey))
+                return AutofillProtocol.Serialize(AutofillResponse.Locked());
+            try
+            {
+                await UnlockSharedAsync(request.ShortKey, null, cancellationToken);
+            }
+            catch (UnlockFailedException)
+            {
+                return AutofillProtocol.Serialize(AutofillResponse.Error("短密钥不正确。"));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+            {
+                return AutofillProtocol.Serialize(AutofillResponse.Error(ex is InvalidOperationException ? ex.Message : "无法读取保险库。"));
+            }
+        }
+
+        if (request.Operation == "browser-search")
+            return AutofillProtocol.Serialize(_session is { IsUnlocked: true } searchSession
+                ? AutofillResponse.CandidatesList(AutofillMatcher.SearchCatalog(searchSession.Entries, request.WindowTitle))
+                : AutofillResponse.Locked());
+
+        if (request.Operation == "browser-spaces")
+            return AutofillProtocol.Serialize(_session is { IsUnlocked: true } current
+                ? new AutofillResponse { Type = "spaces", Spaces = current.Spaces }
+                : AutofillResponse.Locked());
+
+        if (request.Operation is "browser-save" or "browser-update")
+        {
+            if (_session is not { IsUnlocked: true } active)
+                return AutofillProtocol.Serialize(AutofillResponse.Locked());
+            if (_main?.View is { IsDirty: true } or { IsNewItem: true })
+                return AutofillProtocol.Serialize(AutofillResponse.Error("请先保存或取消桌面端正在编辑的条目。"));
+            var saved = BrowserLoginEditor.Save(active, request);
+            if (saved.Type == "saved")
+            {
+                _main?.View?.Reload();
+                _cloudSync.NotifyLocalChanged();
             }
 
-            var vaultPath = _location.VaultFile;
-            var lockedResponse = await Task.Run(
-                () => AutofillCoordinator.FillCandidateFromLockedVault(_store, vaultPath, request), cancellationToken);
-            return AutofillProtocol.Serialize(lockedResponse);
+            return AutofillProtocol.Serialize(saved);
+        }
+
+        if (request.Operation is "fill-candidate" or "fill-otp" or "copy-username" or "copy-password" or "copy-otp")
+        {
+            var currentSession = _session;
+            var fillResponse = AutofillCoordinator.FillCandidate(currentSession, request);
+            if (fillResponse.RetrySeconds is int seconds)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(seconds), cancellationToken);
+                fillResponse = currentSession == _session ? AutofillCoordinator.FillCandidate(currentSession, request)
+                    : AutofillResponse.Locked();
+            }
+            if (fillResponse.Type is "fill" or "otp")
+            {
+                if (currentSession is not { IsUnlocked: true } || currentSession != _session
+                    || request.EntryId is not Guid entryId || request.AccountId is not Guid accountId)
+                    return AutofillProtocol.Serialize(AutofillResponse.Locked());
+                // Only the native desktop process receives the credential for a copy operation.
+                if (request.Operation.StartsWith("copy-", StringComparison.Ordinal))
+                {
+                    var value = request.Operation switch
+                    {
+                        "copy-username" => fillResponse.Username,
+                        "copy-password" => fillResponse.Password,
+                        "copy-otp" => fillResponse.Code,
+                        _ => null
+                    };
+                    if (string.IsNullOrEmpty(value) || !await ClipboardService.CopyAsync(_main, value, request.Operation != "copy-username"))
+                        return AutofillProtocol.Serialize(AutofillResponse.Error("无法复制，请检查客户端剪贴板。"));
+                    fillResponse = new AutofillResponse { Type = "copied" };
+                }
+                if (_session == currentSession && currentSession.IsUnlocked)
+                    RecentUsage.For(currentSession).Record(entryId, accountId);
+            }
+            return AutofillProtocol.Serialize(fillResponse);
         }
 
         var response = await PromptAndFillAsync(request, field: null, cancellationToken);
@@ -588,6 +797,8 @@ public sealed class AppHost : IDisposable
                 }
             }
 
+            if (response.Type == "fill" && prompter.Selected is { } chosen && _session is { IsUnlocked: true } active)
+                RecentUsage.For(active).Record(chosen.EntryId, chosen.AccountId);
             return response;
         }
     }
@@ -595,16 +806,16 @@ public sealed class AppHost : IDisposable
     private sealed class WindowPrompter : IAutofillPrompter
     {
         private readonly Window? _owner;
+        public AutofillDecision? Selected { get; private set; }
 
         public WindowPrompter(Window? owner) => _owner = owner;
 
         public async Task<AutofillDecision?> PromptAsync(
             AutofillRequest request,
             IReadOnlyList<AutofillCandidate> matches,
-            Func<string, bool> verifyShortKey,
             CancellationToken cancellationToken)
         {
-            var window = new AutofillPromptWindow(request, matches, verifyShortKey);
+            var window = new AutofillPromptWindow(request, matches);
             if (_owner is { IsVisible: true })
             {
                 await window.ShowDialog(_owner);
@@ -618,7 +829,8 @@ public sealed class AppHost : IDisposable
                 await closed.Task;
             }
 
-            return window.Decision;
+            Selected = window.Decision;
+            return Selected;
         }
     }
 }

@@ -262,6 +262,54 @@ public static class CacheDirectory
     public static void SetAutofillHotkey(string settingsFile, string hotkey) =>
         Update(settingsFile, dto => dto.AutofillHotkey = hotkey);
 
+    public static IReadOnlyDictionary<string, string> GetShortcuts(string settingsFile)
+    {
+        try
+        {
+            if (File.Exists(settingsFile))
+                return JsonSerializer.Deserialize<SettingsDto>(File.ReadAllText(settingsFile), Options)?.Shortcuts ?? new();
+        }
+        catch (JsonException) { }
+        return new Dictionary<string, string>();
+    }
+
+    public static void SetShortcuts(string settingsFile, Dictionary<string, string> shortcuts) =>
+        Update(settingsFile, dto => dto.Shortcuts = shortcuts);
+
+    public static bool GetLockedQuickSearch(string settingsFile) =>
+        ReadBool(settingsFile, dto => dto.LockedQuickSearch, defaultValue: true);
+
+    public static void SetLockedQuickSearch(string settingsFile, bool enabled) =>
+        Update(settingsFile, dto => dto.LockedQuickSearch = enabled);
+
+    public static DesktopOptions GetDesktopOptions(string settingsFile)
+    {
+        try
+        {
+            if (File.Exists(settingsFile)
+                && JsonSerializer.Deserialize<SettingsDto>(File.ReadAllText(settingsFile), Options)?.Desktop is { } options)
+                return options;
+        }
+        catch (JsonException) { }
+        return new DesktopOptions();
+    }
+
+    public static void SetDesktopOptions(string settingsFile, DesktopOptions options) =>
+        Update(settingsFile, dto => dto.Desktop = options);
+
+    public sealed record DesktopOptions
+    {
+        public bool HideToTray { get; init; } = true;
+        public bool LockOnWorkstationLock { get; init; } = true;
+        public bool LockOnSuspend { get; init; } = true;
+        public int IdleMinutes { get; init; } = 5;
+        public int ClipboardSeconds { get; init; } = 30;
+        public int AfterQuickCopy { get; init; }
+        public bool CompactList { get; init; }
+        public int EntrySort { get; init; }
+        public bool PrivateLockedSearch { get; init; }
+    }
+
     /// <summary>未配置时默认不开启：全新安装不再悄悄加入开机启动，由用户在安装向导或设置里自己打开。</summary>
     public static bool GetLaunchAtStartup(string settingsFile) =>
         ReadBool(settingsFile, dto => dto.LaunchAtStartup, defaultValue: false);
@@ -404,6 +452,9 @@ public static class CacheDirectory
         public string? Theme { get; set; }
         public string? MotionMode { get; set; }
         public string? AutofillHotkey { get; set; }
+        public Dictionary<string, string>? Shortcuts { get; set; }
+        public bool? LockedQuickSearch { get; set; }
+        public DesktopOptions? Desktop { get; set; }
         public bool? LaunchAtStartup { get; set; }
         public bool? StartMinimized { get; set; }
     }

@@ -47,6 +47,10 @@ public sealed class LabelChipView : ViewModelBase
 
 public sealed class EntryItemView : ViewModelBase
 {
+    private string _query = "";
+    public string Query { get => _query; set => Set(ref _query, value); }
+    public bool Compact { get; init; } = DesktopPreferences.Current.CompactList;
+    public bool CanCopyPassword { get; init; }
     private bool _isSelected;
     private bool _showSpace;
 
@@ -144,6 +148,22 @@ public sealed class MainViewModel : ViewModelBase
     }
 
     public string Account => _session.Account;
+    internal RecentUsage Recent => RecentUsage.For(_session);
+    public static string[] SortLabels { get; } = ["地址 ↑", "名称 ↑", "最近修改", "最近使用", "收藏优先", "地址 ↓", "名称 ↓", "最早修改"];
+    private int _sort = Math.Clamp(DesktopPreferences.Current.EntrySort, 0, SortLabels.Length - 1);
+    public string SortLabel => SortLabels[_sort] + "  ▾";
+
+    internal void SortBy(int mode)
+    {
+        _sort = Math.Clamp(mode, 0, SortLabels.Length - 1);
+        OnPropertyChanged(nameof(SortLabel));
+        ApplyFilters();
+    }
+
+    internal void RefreshRecentOrder()
+    {
+        if (_sort == 3) ApplyFilters();
+    }
 
     public bool PlatformAutofillSupported { get; }
 
@@ -151,19 +171,23 @@ public sealed class MainViewModel : ViewModelBase
     {
         get
         {
-            if (!PlatformAutofillSupported)
-            {
-                return "当前系统的程序补全尚未实现。浏览器使用扩展按钮或 Ctrl+Shift+L。";
-            }
+            const string browser = "网页自动填充请使用浏览器扩展。";
+            if (!PlatformAutofillSupported) return browser;
 
+            var gesture = Services.ShortcutPreferences.Get(Services.ShortcutAction.Autofill);
             if (OperatingSystem.IsMacOS())
             {
-                return $"在其它程序里点击密码框会自动提示选账号（需先在「系统设置 → 隐私与安全性 → 辅助功能」中允许 Keep Password）；也可按 {Services.AutofillHotkeyPreferences.Current}。确认短密钥后填入。未识别到用户名框时只填密码。浏览器请用扩展或 Ctrl+Shift+L。空闲 5 分钟、锁屏或休眠时自动锁定。";
+                var shortcut = gesture is null ? "" : $"也可按 {gesture}。";
+                return $"允许辅助功能权限后，点击密码框即可选择账号。{shortcut}核对目标后确认填入。{browser}";
             }
 
-            return $"在其它程序里点击密码框，再按 {Services.AutofillHotkeyPreferences.Current}（可在设置中修改），选择登录、服务器、数据库或集群账号并确认短密钥。未识别到用户名框时只填密码。浏览器需要安装扩展并注册连接，再使用扩展按钮或 Ctrl+Shift+L。空闲 5 分钟、锁屏或休眠时自动锁定。";
+            return gesture is null
+                ? $"程序自动填充快捷键未设置。{browser}"
+                : $"点击其他程序的密码框后按 {gesture}，选择账号并确认填入。{browser}";
         }
     }
+
+    internal void RefreshAutofillHint() => OnPropertyChanged(nameof(AutofillHint));
 
     public string Search
     {
@@ -441,6 +465,7 @@ public sealed class MainViewModel : ViewModelBase
             VaultItemKind.Login => "新的登录条目。需要密码时点「生成」，默认是 16 位字母和数字。",
             VaultItemKind.SshKey => "粘贴私钥和公钥内容，保存后只写入加密保险库。",
             VaultItemKind.Cluster => "集群内所有节点共用下方的账号和密码 / 密钥。",
+            _ when VaultItemKinds.IsPersonal(kind) => "使用简短名称方便查找，私密信息请填入下方遮罩字段。",
             _ => $"新的{VaultItemKinds.DisplayName(kind)}条目。一个实例可以添加多个账号，条目类型保存后不能修改。"
         };
     }
@@ -610,14 +635,13 @@ public sealed class MainViewModel : ViewModelBase
         var existed = _session.Entries.Any(entry => entry.Id == _draft.Id);
         if (existed)
         {
-            _session.Remove(_draft.Id);
-            _session.Save();
+            _session.Organize([_draft.Id], OrganizationAction.Trash);
         }
 
         _lastImport.Remove(_draft.Id);
         CloseDetail();
         Refresh();
-        Status = "已删除。";
+        Status = "已移入回收站。";
         return true;
     }
 
@@ -843,17 +867,13 @@ public sealed class MainViewModel : ViewModelBase
         {
             Id = entry.Id,
             Address = title,
+            CanCopyPassword = entry.Accounts.FirstOrDefault()?.Password.Length > 0,
             Username = subtitle,
-            KindBadge = VaultItemKinds.Badge(entry.Kind),
+            KindBadge = EntryIcons.Badge(entry),
             Favorite = entry.Favorite,
             Space = entry.Space.Trim(),
             Tags = entry.Tags.ToList(),
-            Logo = entry.Kind switch
-            {
-                VaultItemKind.Database => DatabaseIcons.Find(entry.Field(FieldKeys.Driver)),
-                VaultItemKind.Server => ServerIcons.Find(entry.Field(FieldKeys.Protocol)),
-                _ => null
-            }
+            Logo = EntryIcons.Logo(entry)
         };
     }
 
@@ -872,7 +892,6 @@ public sealed class MainViewModel : ViewModelBase
     {
         VaultItemKind.Server => ItemTemplates.Protocol(entry.Field(FieldKeys.Protocol)).Name,
         VaultItemKind.Database => ItemTemplates.Driver(entry.Field(FieldKeys.Driver)).Name,
-        VaultItemKind.ApiCredential => entry.Field(FieldKeys.Environment),
         _ => ItemTemplates.Summary(entry)
     };
 
@@ -987,13 +1006,26 @@ public sealed class MainViewModel : ViewModelBase
         var matchesSearch = EntrySearch.CreateMatcher(Search);
         var selected = HasDetail ? _draft.Id : Guid.Empty;
         var entries = new List<EntryItemView>();
-        foreach (var (entry, view) in _views)
+        IEnumerable<(VaultEntry Entry, EntryItemView View)> sorted = _sort switch
+        {
+            1 => _views.OrderBy(x => x.Entry.Name, StringComparer.CurrentCultureIgnoreCase),
+            2 => _views.OrderByDescending(x => x.Entry.UpdatedAt),
+            3 => _views.OrderBy(x => Recent.Rank(x.Entry.Id)),
+            4 => _views.OrderByDescending(x => x.Entry.Favorite),
+            5 => _views.OrderByDescending(x => x.View.Address, StringComparer.CurrentCultureIgnoreCase)
+                .ThenByDescending(x => x.View.Username, StringComparer.CurrentCultureIgnoreCase),
+            6 => _views.OrderByDescending(x => x.Entry.Name, StringComparer.CurrentCultureIgnoreCase),
+            7 => _views.OrderBy(x => x.Entry.UpdatedAt),
+            _ => _views
+        };
+        foreach (var (entry, view) in sorted)
         {
             if (!MatchesSpace(entry) || !MatchesTag(entry) || !MatchesKind(entry) || !matchesSearch(entry))
             {
                 continue;
             }
 
+            view.Query = Search;
             view.IsSelected = view.Id == selected;
             view.ShowSpace = _spaceFilter == AllKey && view.Space.Length > 0;
             entries.Add(view);

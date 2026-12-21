@@ -22,6 +22,7 @@ public static class FieldKeys
     public const string Secret = "secret";
     public const string Token = "token";
     public const string Environment = "environment";
+    public const string BrowserMatch = "browserMatch";
     public const string Product = "product";
     public const string ClientId = "clientId";
     public const string AccountNote = "accountNote";
@@ -179,6 +180,33 @@ public static class ItemTemplates
 
     public static IReadOnlyList<FieldSpec> Fields(VaultEntry entry) => entry.Kind switch
     {
+        VaultItemKind.SecureNote =>
+        [
+            new("noteBody", "笔记正文", Sensitive: true, Multiline: true)
+        ],
+        VaultItemKind.Wifi =>
+        [
+            new("wifiPassword", "网络密码", Sensitive: true),
+            new("ssid", "网络名称（SSID）", Sensitive: true)
+        ],
+        VaultItemKind.PaymentCard =>
+        [
+            new("cardNumber", "卡号", Sensitive: true),
+            new("holder", "持卡人", Sensitive: true),
+            new("expires", "有效期（月/年）", Sensitive: true),
+            new("bank", "发卡行", Sensitive: true)
+        ],
+        VaultItemKind.Identity =>
+        [
+            new("documentNumber", "证件号码", Sensitive: true),
+            new("legalName", "姓名", Sensitive: true),
+            new("documentType", "证件类型", Sensitive: true),
+            new("validUntil", "有效期", Sensitive: true)
+        ],
+        VaultItemKind.RecoveryCodes =>
+        [
+            new("codes", "恢复码（每行一个）", Sensitive: true, Multiline: true)
+        ],
         VaultItemKind.Server => ServerFields(entry),
         VaultItemKind.Database => DatabaseFields(Driver(entry.Field(FieldKeys.Driver)).Code),
         VaultItemKind.SshKey =>
@@ -193,8 +221,7 @@ public static class ItemTemplates
             new(FieldKeys.ClientId, "账号 / Client ID"),
             new(FieldKeys.ApiKey, "API Key", Sensitive: true),
             new(FieldKeys.Secret, "Secret", Sensitive: true),
-            new(FieldKeys.Token, "Token", Sensitive: true),
-            new(FieldKeys.Environment, "环境", Placeholder: "开发 / 测试 / 生产")
+            new(FieldKeys.Token, "Token", Sensitive: true)
         ],
         VaultItemKind.Cluster =>
         [
@@ -202,7 +229,8 @@ public static class ItemTemplates
         ],
         _ =>
         [
-            new(FieldKeys.Url, "网址", Placeholder: "https://example.com")
+            new(FieldKeys.Url, "网址", Placeholder: "https://example.com"),
+            new(FieldKeys.BrowserMatch, "网址匹配", Placeholder: "留空沿用域名匹配，可填主机、来源或路径")
         ]
     };
 
@@ -300,7 +328,7 @@ public static class ItemTemplates
                 return type.Length == 0 ? "SSH 密钥" : type;
             }
             case VaultItemKind.ApiCredential:
-                return DomainGrouping.HostOf(entry.Url) is { Length: > 0 } apiHost ? apiHost : entry.Field(FieldKeys.Environment);
+                return DomainGrouping.HostOf(entry.Url);
             case VaultItemKind.Cluster:
             {
                 var product = entry.Field(FieldKeys.Product).Trim();

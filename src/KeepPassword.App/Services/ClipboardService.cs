@@ -15,7 +15,8 @@ public static class ClipboardService
         : Task.FromResult(false);
 
     public static Task<bool> CopyAsync(IClipboard clipboard, string value, bool sensitive) =>
-        Coordinator.CopyAsync(new AvaloniaClipboard(clipboard), value, sensitive);
+        Coordinator.CopyAsync(new AvaloniaClipboard(clipboard), value, sensitive,
+            TimeSpan.FromSeconds(Math.Clamp(DesktopPreferences.Current.ClipboardSeconds, 5, 120)));
 
     private sealed class AvaloniaClipboard(IClipboard clipboard) : ITextClipboard
     {
@@ -33,7 +34,7 @@ internal sealed class ClipboardCopyCoordinator(Func<TimeSpan, CancellationToken,
 
     internal Task ExpirationTask { get; private set; } = Task.CompletedTask;
 
-    public async Task<bool> CopyAsync(ITextClipboard clipboard, string value, bool sensitive)
+    public async Task<bool> CopyAsync(ITextClipboard clipboard, string value, bool sensitive, TimeSpan? expiration = null)
     {
         ArgumentNullException.ThrowIfNull(clipboard);
         ArgumentNullException.ThrowIfNull(value);
@@ -55,7 +56,7 @@ internal sealed class ClipboardCopyCoordinator(Func<TimeSpan, CancellationToken,
             {
                 var pending = new PendingCopy(clipboard, value);
                 _pending = pending;
-                ExpirationTask = ExpireAsync(pending);
+                ExpirationTask = ExpireAsync(pending, expiration ?? lifetime);
             }
 
             return true;
@@ -66,11 +67,11 @@ internal sealed class ClipboardCopyCoordinator(Func<TimeSpan, CancellationToken,
         }
     }
 
-    private async Task ExpireAsync(PendingCopy pending)
+    private async Task ExpireAsync(PendingCopy pending, TimeSpan expiration)
     {
         try
         {
-            await delay(lifetime, pending.Cancellation.Token).ConfigureAwait(false);
+            await delay(expiration, pending.Cancellation.Token).ConfigureAwait(false);
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {

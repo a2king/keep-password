@@ -18,7 +18,7 @@ internal static class EncryptionKeyDialog
     {
         if (!session.IsUnlocked || !session.NeedsKeyFileSave) return session.IsUnlocked;
         var window = CreateWindow("永久保存加密密钥");
-        var key = new TextBox { Text = session.PendingEncryptionKey, IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
+        var key = new ProtectedTextBox { Text = session.PendingEncryptionKey, IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
         key.Classes.Add("mono");
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var save = new Button { Content = "选择文件夹并保存密钥文件", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -75,7 +75,7 @@ internal static class EncryptionKeyDialog
         if (!session.IsUnlocked) return false;
         var master = session.HasMasterPassword;
         var window = CreateWindow("重新导出加密密钥");
-        var box = new TextBox { PasswordChar = '•', Watermark = master ? "输入主密码" : "输入本机短密钥" };
+        var box = new ProtectedTextBox { PasswordChar = '•', Watermark = master ? "输入主密码" : "输入本机短密钥" };
         box.Classes.Add("mono");
         PasswordReveal.SetIsEnabled(box, true);
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -123,7 +123,7 @@ internal static class EncryptionKeyDialog
         Action<bool>? pauseWatcher = null, bool verifyCurrent = true)
     {
         var window = CreateWindow(title);
-        var box = new TextBox { PasswordChar = '•', Watermark = "粘贴完整的 KP2- 加密密钥" };
+        var box = new ProtectedTextBox { PasswordChar = '•', Watermark = "粘贴完整的 KP2- 加密密钥" };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var choose = new Button { Content = "选择密钥文件…" };
         choose.Classes.Add("soft");

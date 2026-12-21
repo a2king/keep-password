@@ -35,6 +35,12 @@ public sealed class VaultEntry
     public DateTimeOffset? DeletedAt { get; set; }
 
     public bool IsDeleted => DeletedAt is not null;
+    public bool IsArchived => Field("kp.archive") == "1";
+    public bool InTrash => Field("kp.trash").Length > 0;
+    public bool Active => !IsDeleted && !IsArchived && !InTrash;
+    public IEnumerable<string> Websites => new[] { Url }.Concat(Field("kp.websites")
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        .Distinct(StringComparer.Ordinal);
 
     public string Field(string key) => Fields.TryGetValue(key, out var value) ? value : "";
 
@@ -98,6 +104,8 @@ public sealed class VaultAccount
 
     public string Password { get; set; } = "";
 
+    public List<PreviousPassword> PasswordHistory { get; set; } = [];
+
     public string Note { get; set; } = "";
 
     public string? TotpSecret { get; set; }
@@ -115,12 +123,15 @@ public sealed class VaultAccount
         Id = Id,
         Username = Username,
         Password = Password,
+        PasswordHistory = PasswordHistory.ToList(),
         Note = Note,
         TotpSecret = TotpSecret,
         Auth = Auth,
         SshKeyId = SshKeyId
     };
 }
+
+public sealed record PreviousPassword(string Password, DateTimeOffset ReplacedAt);
 
 public sealed class VaultCustomField
 {

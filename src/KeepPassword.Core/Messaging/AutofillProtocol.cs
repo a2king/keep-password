@@ -16,9 +16,15 @@ public sealed class AutofillResponse
 
     public IReadOnlyList<AutofillCandidate>? Candidates { get; init; }
 
+    public IReadOnlyList<string>? Spaces { get; init; }
+
     public string? Username { get; init; }
 
     public string? Password { get; init; }
+
+    public int? RetrySeconds { get; init; }
+
+    public string? Code { get; init; }
 
     public string? Message { get; init; }
 
@@ -70,9 +76,13 @@ public static class AutofillProtocol
             Url = dto.Url,
             WindowTitle = dto.Title,
             ClientToken = dto.Token,
+            Browser = dto.Browser is "chrome" or "edge" ? dto.Browser : null,
             EntryId = dto.EntryId,
             AccountId = dto.AccountId,
-            ShortKey = dto.ShortKey
+            ShortKey = dto.ShortKey,
+            Username = dto.Username,
+            Password = dto.Password,
+            Space = dto.Space
         };
         return true;
     }
@@ -83,7 +93,16 @@ public static class AutofillProtocol
     private static bool IsSupportedType(string? type) =>
         string.Equals(type, "discover", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "discover-candidates", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(type, "fill-candidate", StringComparison.OrdinalIgnoreCase);
+        || string.Equals(type, "fill-candidate", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "fill-otp", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "copy-username", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "copy-password", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "copy-otp", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "browser-save", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "browser-search", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "browser-spaces", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "browser-update", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "browser-generate", StringComparison.OrdinalIgnoreCase);
 
     private sealed class DiscoverDto
     {
@@ -95,10 +114,18 @@ public static class AutofillProtocol
 
         public string? Token { get; set; }
 
+        public string? Browser { get; set; }
+
         public Guid? EntryId { get; set; }
 
         public Guid? AccountId { get; set; }
 
         public string? ShortKey { get; set; }
+
+        public string? Username { get; set; }
+
+        public string? Password { get; set; }
+
+        public string? Space { get; set; }
     }
 }

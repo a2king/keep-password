@@ -14,6 +14,7 @@ namespace KeepPassword.Core.Autofill;
 public static class AutofillIndexStore
 {
     private const string Suffix = ".autofill-index";
+    private const int IndexVersion = 2;
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("keep-password/autofill-index/v1");
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -33,7 +34,7 @@ public static class AutofillIndexStore
         var candidates = AutofillMatcher.Catalog(entries);
         var json = JsonSerializer.SerializeToUtf8Bytes(new IndexDto
         {
-            Version = 1,
+            Version = IndexVersion,
             Candidates = candidates.ToList()
         }, Options);
         byte[]? protectedBytes = null;
@@ -89,7 +90,7 @@ public static class AutofillIndexStore
             try
             {
                 var dto = JsonSerializer.Deserialize<IndexDto>(json, Options);
-                if (dto is null || dto.Version != 1 || dto.Candidates is null)
+                if (dto is null || dto.Version != IndexVersion || dto.Candidates is null)
                 {
                     return false;
                 }

@@ -1,4 +1,4 @@
-<Styles xmlns="https://github.com/avaloniaui"
+<Styles xmlns:views="using:KeepPassword.App.Views" xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:details="using:KeepPassword.App.Controls.Details"
         x:CompileBindings="False">
@@ -61,7 +61,7 @@
                 </Button>
                 <!-- 自定义选择器独立于值按钮，避免 ComboBox/分段选择点击冒泡误入编辑。 -->
                 <ContentPresenter x:Name="PART_CustomValue" Content="{TemplateBinding ValueContent}" IsVisible="False" IsHitTestVisible="False" VerticalAlignment="Center" />
-                <TextBox x:Name="PART_Editor" Text="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                <views:ProtectedTextBox x:Name="PART_Editor" Text="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                          PasswordChar="{TemplateBinding EditorPasswordChar}" Watermark="{TemplateBinding Placeholder}" IsVisible="False"
                          FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}"
                          AcceptsReturn="{TemplateBinding Multiline}" MinHeight="32" Padding="8,5,4,5" Margin="-9,0,-4,0" BorderThickness="1"

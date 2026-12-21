@@ -1,5 +1,6 @@
 using KeepPassword.Core.Messaging;
 using KeepPassword.Core.Vault;
+using KeepPassword.Core.Totp;
 
 namespace KeepPassword.Core.Autofill;
 
@@ -65,10 +66,9 @@ public static class AutofillCoordinator
             return AutofillResponse.Error("未选择账号。");
         }
 
-        if (!session.VerifyShortKey(request.ShortKey))
-        {
+        // Older clients may still send a key. An unlocked session needs no second challenge.
+        if (!string.IsNullOrEmpty(request.ShortKey) && !session.VerifyShortKey(request.ShortKey))
             return AutofillResponse.Error("短密钥不正确。");
-        }
 
         var entry = session.Entries.FirstOrDefault(item => item.Id == entryId);
         var account = entry?.Accounts.FirstOrDefault(item => item.Id == accountId);
@@ -76,6 +76,18 @@ public static class AutofillCoordinator
             || AutofillMatcher.Match([entry], request).All(match => match.AccountId != account.Id))
         {
             return AutofillResponse.Cancelled();
+        }
+
+        if (request.Operation is "fill-otp" or "copy-otp")
+        {
+            if (TotpGenerator.TryGenerate(account.TotpSecret ?? "", DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                    out var code, out var remaining))
+            {
+                if (remaining <= 3)
+                    return new AutofillResponse { Type = "error", RetrySeconds = remaining, Message = "验证码即将刷新，请稍后再试。" };
+                return new AutofillResponse { Type = "otp", Code = code };
+            }
+            return AutofillResponse.Error("该账号没有可用的验证码。");
         }
 
         return AutofillResponse.Fill(account.Username, account.Password);
@@ -100,13 +112,14 @@ public static class AutofillCoordinator
             return AutofillResponse.NoMatch();
         }
 
-        var decision = await prompter.PromptAsync(request, matches, session.VerifyShortKey, cancellationToken).ConfigureAwait(false);
+        var decision = await prompter.PromptAsync(request, matches, cancellationToken).ConfigureAwait(false);
         if (decision is null)
         {
             return AutofillResponse.Cancelled();
         }
 
-        if (!session.IsUnlocked || !session.VerifyShortKey(decision.ShortKey))
+        if (!session.IsUnlocked) return AutofillResponse.Locked();
+        if (!string.IsNullOrEmpty(decision.ShortKey) && !session.VerifyShortKey(decision.ShortKey))
         {
             return AutofillResponse.Error("短密钥不正确。");
         }

@@ -117,36 +117,15 @@ public partial class MainWindow : Window
         StepTitle.Text = _installSucceeded ? "第 3 步 / 共 3 步 · 完成" : _finishTitle;
     }
 
-    private void OnInstallEdgeExtension(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = BrowserExtensionLinks.EdgeStoreUrl, UseShellExecute = true });
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            FinishError.Text = "无法打开浏览器：" + ex.Message + "\n请手动访问：" + BrowserExtensionLinks.EdgeStoreUrl;
-            FinishError.IsVisible = true;
-        }
-    }
+    private void OnInstallEdgeExtension(object? sender, RoutedEventArgs e) => OpenExtensionStore(edge: true);
+    private void OnInstallChromeExtension(object? sender, RoutedEventArgs e) => OpenExtensionStore(edge: false);
 
-    // Chrome 扩展还没上架商店，所以这里不给商店链接：直接打开安装目录里自带的 extension 文件夹，并说明怎么加载。
-    private void OnInstallChromeExtension(object? sender, RoutedEventArgs e)
+    private void OpenExtensionStore(bool edge)
     {
-        var folder = Path.Combine(_installRoot ?? InstallConstants.DefaultInstallDirectory(), InstallConstants.ExtensionFolderName);
-        ChromeSteps.Text = "Chrome 扩展暂未上架商店，需要手动加载一次：\n"
-                           + "1. 在 Chrome 地址栏打开 chrome://extensions，打开右上角「开发者模式」\n"
-                           + "2. 点「加载已解压的扩展程序」，选择刚打开的 extension 文件夹\n"
-                           + "连接已由安装程序登记好，不需要运行任何脚本。";
-        ChromeSteps.IsVisible = true;
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            ChromeSteps.Text += "\n（无法自动打开文件夹，请手动前往：" + folder + "）";
-        }
+        FinishError.IsVisible = !BrowserExtensionLinks.TryOpen(edge);
+        if (!FinishError.IsVisible) return;
+        var browser = edge ? "Microsoft Edge" : "Google Chrome";
+        FinishError.Text = $"无法打开 {browser}，请确认已安装该浏览器。";
     }
 
     private async void OnBrowse(object? sender, RoutedEventArgs e)

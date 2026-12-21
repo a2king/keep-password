@@ -80,6 +80,13 @@ public static class DetailQuickActionFormatter
         return $"{driver}://{userInfo}{endpoint}/{Uri.EscapeDataString(database)}";
     }
 
+    public static string? JdbcUrl(string? driver, string? host, string? port, string? database)
+    {
+        if (driver is not ("mysql" or "postgresql")) return null;
+        var connection = DatabaseConnection(driver, host, port, database, "", "", false);
+        return connection is null ? null : "jdbc:" + connection;
+    }
+
     private static bool TryPort(string? value, out string? port)
     {
         value = value?.Trim() ?? "";

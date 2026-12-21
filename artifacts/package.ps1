@@ -17,6 +17,7 @@ $Root = (Resolve-Path "$PSScriptRoot\..").Path
 if (-not $Version) {
   $Version = "v" + ([regex]::Match((Get-Content -Raw "$Root\Directory.Build.props"), '<Version>([^<]+)</Version>')).Groups[1].Value
 }
+if ($Version -notmatch '^v?[0-9]+[.][0-9]+[.][0-9]+$') { throw "无效的版本号：$Version" }
 $env:PATH = "$env:LOCALAPPDATA\dotnet;" + $env:PATH
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
 
@@ -130,19 +131,23 @@ if ($UpdateKey) {
 
 Write-Host "== 打包浏览器扩展 =="
 $ExtensionZip = Join-Path $Out "KeepPassword-Chrome-Extension-$Version.zip"
+$ChromeStoreZip = Join-Path $Out "KeepPassword-Chrome-Web-Store-$Version.zip"
 $EdgeExtensionZip = Join-Path $Out "KeepPassword-Edge-Extension-$Version.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory("$Staging\extension", $ExtensionZip, [IO.Compression.CompressionLevel]::SmallestSize, $false)
-# Edge 商店拒绝 manifest 里的 key。本地加载仍用带 key 的 Chrome 包，以保持扩展 ID 不变。
-$EdgeStage = Join-Path $Out "edge-extension"
-if (Test-Path -LiteralPath $EdgeStage) { Remove-Item -LiteralPath $EdgeStage -Recurse -Force }
-Copy-Item -LiteralPath "$Staging\extension" -Destination $EdgeStage -Recurse
-$edgeManifest = Join-Path $EdgeStage "manifest.json"
-$edgeText = [regex]::Replace([IO.File]::ReadAllText($edgeManifest), '\r?\n[ \t]*"key"\s*:\s*"[^"]*"\s*,', '')
-[IO.File]::WriteAllText($edgeManifest, $edgeText, [Text.UTF8Encoding]::new($false))
-if (Test-Path -LiteralPath $EdgeExtensionZip) { Remove-Item -LiteralPath $EdgeExtensionZip -Force }
-[IO.Compression.ZipFile]::CreateFromDirectory($EdgeStage, $EdgeExtensionZip, [IO.Compression.CompressionLevel]::SmallestSize, $false)
+# 两个商店使用相同的运行文件，不含本地公钥、注册脚本和本机宿主配置。
+$StoreStage = Join-Path $Out "store-extension"
+New-Item -ItemType Directory -Path $StoreStage | Out-Null
+$manifest = Get-Content -LiteralPath "$Staging\extension\manifest.json" -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+if ($manifest.version -ne $Version.TrimStart('v','V')) { throw "扩展版本与打包版本不一致" }
+$manifest.Remove("key")
+$manifest | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath "$StoreStage\manifest.json" -Encoding utf8NoBOM
+foreach ($name in 'background.js','content.js','chooser.html','chooser.js','popup.html','popup.js','icons') {
+  Copy-Item -LiteralPath (Join-Path "$Staging\extension" $name) -Destination $StoreStage -Recurse
+}
+[IO.Compression.ZipFile]::CreateFromDirectory($StoreStage, $ChromeStoreZip, [IO.Compression.CompressionLevel]::SmallestSize, $false)
+Copy-Item -LiteralPath $ChromeStoreZip -Destination $EdgeExtensionZip
 
-$assets = @(Get-Item -LiteralPath $SetupExe, (Join-Path $Out "KeepPassword-win-x64.zip"), $ExtensionZip, $EdgeExtensionZip, $SetupShaFile)
+$assets = @(Get-Item -LiteralPath $SetupExe, (Join-Path $Out "KeepPassword-win-x64.zip"), $ExtensionZip, $ChromeStoreZip, $EdgeExtensionZip, $SetupShaFile)
 if (Test-Path -LiteralPath $SigFile) { $assets += Get-Item -LiteralPath $SigFile }
 $assets | ForEach-Object {
   if ($_.Name.EndsWith(".sha256")) {

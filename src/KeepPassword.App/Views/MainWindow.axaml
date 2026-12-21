@@ -43,7 +43,7 @@
             </Button>
           </StackPanel>
         </Grid>
-        <TextBox Text="{Binding Value}"
+        <views:ProtectedTextBox Text="{Binding Value}"
                  PasswordChar="{Binding MaskChar}"
                  Watermark="{Binding Placeholder}"
                  AcceptsReturn="{Binding Multiline}"
@@ -56,6 +56,12 @@
       </StackPanel>
     </DataTemplate>
   </Window.Resources>
+  <Window.Styles>
+    <Style Selector="Grid.short-window Button.nav">
+      <Setter Property="Padding" Value="8,5" />
+      <Setter Property="Margin" Value="8,1" />
+    </Style>
+  </Window.Styles>
   <Panel>
   <Grid x:Name="VaultRoot" x:DataType="vm:MainViewModel" ColumnDefinitions="88,*" IsVisible="False">
     <!-- 左侧极客现代导航侧栏 -->
@@ -66,7 +72,7 @@
           <Button x:Name="NavItems" Classes="nav active" Click="OnNavItems" ToolTip.Tip="保险库条目">
             <StackPanel Spacing="4" HorizontalAlignment="Center">
               <PathIcon Data="{StaticResource Icon.Vault}" Width="20" Height="20" />
-              <TextBlock Text="条目" FontWeight="SemiBold" FontSize="11.5" HorizontalAlignment="Center" />
+              <TextBlock Text="密码箱" FontWeight="SemiBold" FontSize="11.5" HorizontalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button x:Name="NavTotp" Classes="nav" Click="OnTotp" ToolTip.Tip="双重验证码 (TOTP)">
@@ -81,16 +87,17 @@
               <TextBlock Text="生成器" FontWeight="SemiBold" FontSize="11.5" HorizontalAlignment="Center" />
             </StackPanel>
           </Button>
+          <Border Height="1" Background="{DynamicResource Kp.Border}" Margin="18,2" />
           <Button x:Name="NavAudit" Classes="nav" Click="OnAudit" ToolTip.Tip="密码安全审计">
             <StackPanel Spacing="4" HorizontalAlignment="Center">
               <PathIcon Data="{StaticResource Icon.Audit}" Width="20" Height="20" />
-              <TextBlock Text="审计" FontWeight="SemiBold" FontSize="11.5" HorizontalAlignment="Center" />
+              <TextBlock Text="安全中心" FontWeight="SemiBold" FontSize="11.5" HorizontalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button x:Name="NavBreach" Classes="nav" Click="OnBreach" ToolTip.Tip="公开泄露检查">
             <StackPanel Spacing="4" HorizontalAlignment="Center">
               <PathIcon Data="{StaticResource Icon.Breach}" Width="20" Height="20" />
-              <TextBlock Text="泄露" FontWeight="SemiBold" FontSize="11.5" HorizontalAlignment="Center" />
+              <TextBlock Text="泄露检查" FontWeight="SemiBold" FontSize="11.5" HorizontalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button x:Name="NavSettings" Classes="nav" Click="OnUsers" ToolTip.Tip="账户与偏好设置">
@@ -119,7 +126,7 @@
             </StackPanel>
           </Button>
 
-          <Button Classes="nav" Click="OnLock" ToolTip.Tip="锁定保险库">
+          <Button x:Name="VaultLockButton" Classes="nav" Click="OnLock" ToolTip.Tip="锁定保险库">
             <StackPanel Spacing="3" HorizontalAlignment="Center">
               <PathIcon Data="{StaticResource Icon.Lock}" Width="19" Height="19" />
               <TextBlock Text="锁定" FontWeight="SemiBold" FontSize="11.5" HorizontalAlignment="Center" />
@@ -137,7 +144,7 @@
           <!-- 顶部：搜索 + 操作 + 空间下拉 -->
           <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,14">
             <Grid ColumnDefinitions="Auto,*">
-              <TextBox x:Name="SearchBox" Grid.ColumnSpan="2" Text="{Binding Search}" Watermark="搜索名称、标签、账号、备注、网址、主机、节点" LetterSpacing="1" Padding="34,8,36,8" Background="{DynamicResource Kp.Surface}" KeyDown="OnSearchKeyDown">
+              <TextBox x:Name="SearchBox" Grid.ColumnSpan="2" Text="{Binding Search}" Watermark="搜索名称、账号或拼音，空格组合关键词" LetterSpacing="1" Padding="34,8,36,8" Background="{DynamicResource Kp.Surface}" KeyDown="OnSearchKeyDown">
                 <TextBox.Template>
                   <ControlTemplate TargetType="TextBox">
                     <Panel>
@@ -178,10 +185,15 @@
               </Button>
             </Grid>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="10,0,0,0">
-              <Button Classes="accent" Content="+ 新建">
+              <Button x:Name="NewItemButton" Classes="accent" Content="+ 新建">
                 <Button.Flyout>
                   <MenuFlyout Placement="BottomEdgeAlignedRight">
                     <MenuItem Header="登录" Tag="login" Click="OnNewItem" />
+                    <MenuItem Header="安全笔记" Tag="note" Click="OnNewItem" />
+                    <MenuItem Header="Wi-Fi" Tag="wifi" Click="OnNewItem" />
+                    <MenuItem Header="银行卡" Tag="card" Click="OnNewItem" />
+                    <MenuItem Header="身份证件" Tag="identity" Click="OnNewItem" />
+                    <MenuItem Header="恢复码" Tag="recovery" Click="OnNewItem" />
                     <MenuItem Header="服务器" Tag="server" Click="OnNewItem" />
                     <MenuItem Header="数据库" Tag="database" Click="OnNewItem" />
                     <MenuItem Header="SSH 密钥" Tag="sshKey" Click="OnNewItem" />
@@ -193,7 +205,7 @@
                 </Button.Flyout>
               </Button>
             </StackPanel>
-            <ComboBox Grid.Column="2"
+            <ComboBox x:Name="SpaceSelector" Grid.Column="2"
                       Width="190"
                       Margin="10,0,0,0"
                       VerticalAlignment="Stretch"
@@ -216,28 +228,31 @@
 
           <!-- 类型卡片 -->
           <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
-            <ItemsControl x:Name="KindFiltersList" ItemsSource="{Binding KindFilters}" Height="48" ClipToBounds="True">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <WrapPanel />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:FilterItemView">
-                  <Button Classes="filter-card" Classes.selected="{Binding IsSelected}" Tag="{Binding Key}" Click="OnKindFilter" Width="132" Margin="0,0,8,8">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <StackPanel Orientation="Horizontal" Spacing="5">
-                        <PathIcon Data="{StaticResource Icon.Star}" Width="14" Height="14" Foreground="{DynamicResource Kp.Star}" IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                      </StackPanel>
-                      <Border Grid.Column="1" Classes="count-badge" Margin="8,0,0,0">
-                        <TextBlock Text="{Binding Count}" />
-                      </Border>
-                    </Grid>
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <ScrollViewer x:Name="KindViewport" MaxHeight="96"
+                          AllowAutoHide="False" HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl x:Name="KindFiltersList" ItemsSource="{Binding KindFilters}" Height="48" ClipToBounds="True">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FilterItemView">
+                    <Button Classes="filter-card" Classes.selected="{Binding IsSelected}" Tag="{Binding Key}" Click="OnKindFilter" Width="132" Margin="0,0,8,8">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                          <PathIcon Data="{StaticResource Icon.Star}" Width="14" Height="14" Foreground="{DynamicResource Kp.Star}" IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Border Grid.Column="1" Classes="count-badge" Margin="8,0,0,0">
+                          <TextBlock Text="{Binding Count}" />
+                        </Border>
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
             <Button x:Name="KindFiltersToggleButton" Grid.Column="1" Classes="icon" Width="28" Height="28" ToolTip.Tip="展开类型筛选" Click="OnToggleKindFilters" VerticalAlignment="Top">
               <Panel>
                 <PathIcon x:Name="KindFiltersCollapsedIcon" Data="{StaticResource Icon.ChevronDownThin}" Width="16" Height="16" />
@@ -256,31 +271,52 @@
               </Panel>
             </Button>
           </Grid>
-          <ItemsControl x:Name="TagFiltersList" Grid.Row="3" ItemsSource="{Binding TagFilters}" Height="48" ClipToBounds="True" Margin="0,0,0,10">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:FilterItemView">
-                <Button Classes="filter-card" Classes.selected="{Binding IsSelected}" Tag="{Binding Key}" Click="OnTagFilter" Width="168" Margin="0,0,8,8">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    <Border Grid.Column="1" Classes="count-badge" Margin="8,0,0,0">
-                      <TextBlock Text="{Binding Count}" />
-                    </Border>
-                  </Grid>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <ScrollViewer x:Name="TagViewport" Grid.Row="3" Margin="0,0,0,10" MaxHeight="96"
+                        AllowAutoHide="False" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="TagFiltersList" ItemsSource="{Binding TagFilters}" Height="48" ClipToBounds="True">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:FilterItemView">
+                  <Button Classes="filter-card" Classes.selected="{Binding IsSelected}" Tag="{Binding Key}" Click="OnTagFilter" Width="168" Margin="0,0,8,8">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <Border Grid.Column="1" Classes="count-badge" Margin="8,0,0,0">
+                        <TextBlock Text="{Binding Count}" />
+                      </Border>
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
 
           <!-- 账号卡片 -->
           <Grid Grid.Row="4" RowDefinitions="Auto,*">
             <Grid ColumnDefinitions="*,Auto" Margin="2,0,2,8">
-              <TextBlock Text="条目" Classes="label" Margin="0" />
-              <TextBlock Grid.Column="1" Text="{Binding EntryCountText}" Classes="muted" VerticalAlignment="Center" />
+              <TextBlock Text="条目" Classes="label" Margin="0" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                <StackPanel Orientation="Horizontal" IsVisible="{Binding HasDetail}" Spacing="2">
+                  <Button Classes="ghost" Content="↑" Padding="6,2" Tag="prev" ToolTip.Tip="上一条（Alt + ↑）" Click="OnAdjacent" />
+                  <Button Classes="ghost" Content="↓" Padding="6,2" Tag="next" ToolTip.Tip="下一条（Alt + ↓）" Click="OnAdjacent" />
+                </StackPanel>
+                <TextBlock Text="{Binding EntryCountText}" Classes="muted" VerticalAlignment="Center" />
+                <Button Classes="ghost" Content="管理 ▾" FontSize="12" Padding="8,3" MinHeight="26">
+                  <Button.Flyout>
+                    <MenuFlyout>
+                      <MenuItem Header="切换卡片 / 紧凑列表" Click="OnToggleList" />
+                      <MenuItem Header="批量整理当前结果" Tag="active" Click="OnManage" />
+                      <MenuItem Header="已归档" Tag="archive" Click="OnManage" />
+                      <MenuItem Header="回收站" Tag="trash" Click="OnManage" />
+                    </MenuFlyout>
+                  </Button.Flyout>
+                </Button>
+                <Button Classes="ghost" Content="{Binding SortLabel}" ToolTip.Tip="条目排序" Click="OnSortEntries"
+                        FontSize="12" Padding="8,3" MinHeight="26" />
+              </StackPanel>
             </Grid>
             <TextBlock Grid.Row="1"
                        views:Motion.RevealOnShow="True"
@@ -308,8 +344,8 @@
                       </ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:EntryItemView">
-                          <Button Theme="{StaticResource CardButtonTheme}" Classes="account-card"
-                                  Classes.selected="{Binding IsSelected}" Tag="{Binding Id}" Click="OnEntry" Margin="0,0,12,12">
+                          <Button Theme="{StaticResource CardButtonTheme}" Classes="account-card" Classes.compact="{Binding Compact}"
+                                  Classes.selected="{Binding IsSelected}" Tag="{Binding Id}" Click="OnEntry" ContextRequested="OnEntryContext" Margin="0,0,12,12">
                             <Grid ColumnDefinitions="44,*">
                               <Border Classes="kind-tile" Classes.logo="{Binding HasLogo}" Width="36" Height="36" CornerRadius="10" VerticalAlignment="Center" HorizontalAlignment="Left">
                                 <Panel>
@@ -328,7 +364,7 @@
                               </Border>
                               <StackPanel Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" Spacing="3">
                                 <Grid ColumnDefinitions="*,Auto,Auto">
-                                  <TextBlock Text="{Binding Address}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" />
+                                  <views:SearchLabel Query="{Binding Query}" Caption="{Binding Address}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" />
                                   <PathIcon Grid.Column="1" Data="{StaticResource Icon.Star}" Width="14" Height="14" Foreground="{DynamicResource Kp.Star}" Margin="6,0,0,0" VerticalAlignment="Center" IsVisible="{Binding Favorite}" />
                                   <!-- 空间：灰色小字，与彩色标签区分；过长截断，悬停看全名。 -->
                                   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" Margin="6,0,0,0" MaxWidth="96" VerticalAlignment="Center"
@@ -338,8 +374,8 @@
                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                   </StackPanel>
                                 </Grid>
-                                <TextBlock Text="{Binding Username}" Classes="muted mono" FontSize="12" TextTrimming="CharacterEllipsis" />
-                                <ItemsControl ItemsSource="{Binding Tags}" Height="20" Margin="0,2,0,0" ClipToBounds="True">
+                                <views:SearchLabel Query="{Binding Query}" Caption="{Binding Username}" Classes="muted mono" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                <ItemsControl IsVisible="{Binding !Compact}" ItemsSource="{Binding Tags}" Height="20" Margin="0,2,0,0" ClipToBounds="True">
                                   <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                       <views:TagStrip />
@@ -352,6 +388,9 @@
                                   </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                               </StackPanel>
+                              <Panel Grid.Column="1" IsVisible="{Binding CanCopyPassword}" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                                <Button Classes="ghost hover-copy" Content="复制密码" FontSize="12" Background="{DynamicResource CardBackground}" Padding="8,3" Tag="{Binding Id}" Click="OnCardPassword" />
+                              </Panel>
                             </Grid>
                           </Button>
                         </DataTemplate>
@@ -530,7 +569,7 @@
                                   </Button>
                                 </StackPanel>
                               </Grid>
-                              <TextBox Text="{Binding Value}" PasswordChar="{Binding MaskChar}" Classes="mono" Margin="0,6,0,0" />
+                              <views:ProtectedTextBox Text="{Binding Value}" PasswordChar="{Binding MaskChar}" Classes="mono" Margin="0,6,0,0" />
                             </StackPanel>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>

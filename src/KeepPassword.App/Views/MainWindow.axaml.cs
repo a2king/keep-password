@@ -49,9 +49,12 @@ public partial class MainWindow : Window
 
     public event Action<VaultSession>? Unlocked;
 
+    internal bool CanUnlockExternally => UnlockRoot.IsVisible && UnlockRoot.CanUnlockExternally;
+
     public MainWindow()
     {
         InitializeComponent();
+        Activated += (_, _) => View?.RefreshRecentOrder();
         SettingsRoot.BackupCoordinator = _objectBackup;
         _objectBackup.Changed += SettingsRoot.RefreshObjectBackup;
         _detailTranslation.X = DetailHost.Width;
@@ -75,15 +78,20 @@ public partial class MainWindow : Window
         SpacePicker.Created += async name => await AddLabelAsync(name, isSpace: true);
         TagPicker.Toggled += name => View?.ToggleTag(name);
         TagPicker.Created += async name => await AddLabelAsync(name, isSpace: false);
+        AuditRoot.VerifyBackup = CheckBackup;
+        AuditRoot.DeviceSettings = ManageDevice;
+        AuditRoot.CheckBreach = () => OnBreach(this, new RoutedEventArgs());
         AuditRoot.Rerun = () =>
         {
             if (View is not null)
             {
-                AuditRoot.Show(View.Audit());
+                AuditRoot.Show(View.Audit(), _session != null && DeviceUnlock.Enabled(_session.VaultPath));
             }
         };
         BreachRoot.Checker = token => View?.CheckBreachesAsync(token)
             ?? Task.FromResult<IReadOnlyList<BreachFinding>>([]);
+        VaultRoot.SizeChanged += (_, _) => UpdateViewportLimits();
+        ItemsListPane.SizeChanged += (_, _) => UpdateSearchToolbar();
         AccountScroller.SizeChanged += (_, _) => UpdateAccountColumns();
         UpdateThemeButtonState(ThemeManager.CurrentTheme);
         UpdateMotionPreference();
@@ -246,6 +254,60 @@ public partial class MainWindow : Window
         }
     }
 
+    public event Action? QuickSearchRequested;
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!e.Handled && _activePage == ItemsPage && View?.HasDetail == true && e.KeyModifiers == KeyModifiers.Alt
+            && e.Key is Key.Up or Key.Down)
+        {
+            e.Handled = true;
+            _ = AdjacentAsync(e.Key == Key.Up ? -1 : 1);
+            return;
+        }
+        if (e.Handled || ShortcutPreferences.Capturing || ShortcutPreferences.FromKey(e) is not { } gesture)
+            return;
+
+        if (ShortcutPreferences.UsesWindowFallback(ShortcutAction.QuickSearch)
+            && gesture == ShortcutPreferences.Get(ShortcutAction.QuickSearch))
+        {
+            QuickSearchRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
+
+        if (View is not { } view || _activePage == SettingsPage) return;
+        if (gesture == ShortcutPreferences.Get(ShortcutAction.Find))
+        {
+            ShowPage(ItemsPage);
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+        }
+        else if (gesture == ShortcutPreferences.Get(ShortcutAction.NewItem))
+        {
+            ShowPage(ItemsPage);
+            NewItemButton.Flyout?.ShowAt(NewItemButton);
+        }
+        else if (gesture == ShortcutPreferences.Get(ShortcutAction.Save)
+                 && _activePage == ItemsPage && view.HasDetail && (view.IsDirty || view.IsNewItem))
+        {
+            OnSave(this, new RoutedEventArgs());
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    internal void RefreshShortcutHints() => View?.RefreshAutofillHint();
+
+    internal void RecordBrowserContact(string? browser) => SettingsRoot.RecordBrowserContact(browser);
+
+    internal void OpenShortcutPage(ShortcutAction action)
+    {
+        if (action == ShortcutAction.Generator) OnNavGenerator(this, new RoutedEventArgs());
+        else if (action == ShortcutAction.Totp) OnTotp(this, new RoutedEventArgs());
+    }
+
     public void PrepareClose() => AllowClose = true;
 
     private async void OnEntry(object? sender, RoutedEventArgs e)
@@ -255,14 +317,104 @@ public partial class MainWindow : Window
             return;
         }
 
-        var revision = BeginDetailChange();
-        if (!await ConfirmDiscardAsync() || View != view || revision != _detailRevision)
-        {
-            return;
-        }
+        await OpenCardAsync(view, id);
+    }
 
+    private async Task<bool> OpenCardAsync(MainViewModel view, Guid id)
+    {
+        var revision = BeginDetailChange();
+        if (!await ConfirmDiscardAsync() || View != view || revision != _detailRevision
+            || _session is not { IsUnlocked: true } active || !active.Entries.Any(item => item.Id == id)) return false;
         view.Load(id);
         RevealDetail();
+        return true;
+    }
+
+    private void OnSortEntries(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || View is not { } view) return;
+        var menu = new MenuFlyout();
+        foreach (var (label, index) in MainViewModel.SortLabels.Select((label, index) => (label, index)))
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += async (_, _) =>
+            {
+                if (View != view) return;
+                view.SortBy(index);
+                try { DesktopPreferences.Save(DesktopPreferences.Current with { EntrySort = index }); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                { await Dialogs.AlertAsync(this, "无法保存排序偏好", ex.Message); }
+            };
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(button);
+    }
+
+    private void OnEntryContext(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is not Button { Tag: Guid id } button || View is not { } view ||
+            _session?.Entries.FirstOrDefault(x => x.Id == id) is not { } entry) return;
+        e.Handled = true;
+        var menu = new MenuFlyout();
+        void Add(string label, Func<Task> run)
+        {
+            var item = new MenuItem { Header = label };
+            item.Click += async (_, _) => { if (View == view && _session?.IsUnlocked == true) await run(); };
+            menu.Items.Add(item);
+        }
+        Add("查看与编辑", () => OpenCardAsync(view, id));
+        void Action(string text, OrganizationAction operation) => Add(text, () => ManageAsync(operation, id));
+        if (entry.Accounts.Count > 1) Action("设置默认账号", OrganizationAction.DefaultAccount);
+        if (entry.Accounts.Any(a => a.PasswordHistory.Count > 0)) Action("密码历史", OrganizationAction.RestorePassword);
+        if (entry.Kind == VaultItemKind.Login) Action("关联其他网址", OrganizationAction.Websites);
+        Action("创建副本", OrganizationAction.Duplicate);
+        Action("归档", OrganizationAction.Archive);
+        Action("移入回收站", OrganizationAction.Trash);
+        Add(entry.Favorite ? "取消收藏" : "收藏", async () =>
+        {
+            if (await OpenCardAsync(view, id)) OnToggleFavorite(this, new RoutedEventArgs());
+        });
+        foreach (var (account, index) in entry.Accounts.Select((account, index) => (account, index)))
+        {
+            var accountId = account.Id;
+            var submenu = entry.Accounts.Count > 1 ? new MenuItem { Header = $"{index + 1}  {account.Username}" } : null;
+            void Field(string name)
+            {
+                var item = new MenuItem { Header = "复制" + name };
+                item.Click += async (_, _) => { if (View == view) await CopyCardAsync(id, accountId, name); };
+                if (submenu is null) menu.Items.Add(item);
+                else submenu.Items.Add(item);
+            }
+            if (account.Username.Length > 0) Field("用户名");
+            if (account.Password.Length > 0) Field("密码");
+            if (!string.IsNullOrEmpty(account.TotpSecret)) Field("验证码");
+            if (submenu is not null && submenu.Items.Count > 0) menu.Items.Add(submenu);
+        }
+        if (entry.Url.Length > 0) Add("复制网址", () => CopyCardAsync(id, null, "网址"));
+        if (entry.Field(FieldKeys.Host).Length > 0) Add("复制主机", () => CopyCardAsync(id, null, "主机"));
+        menu.ShowAt(button);
+    }
+
+    private async Task CopyCardAsync(Guid id, Guid? accountId, string field)
+    {
+        if (_session is not { IsUnlocked: true } session ||
+            session.Entries.FirstOrDefault(x => x.Id == id) is not { } entry) return;
+        var account = entry.Accounts.FirstOrDefault(x => x.Id == accountId);
+        var value = field switch
+        {
+            "网址" => entry.Url,
+            "主机" => entry.Field(FieldKeys.Host),
+            "用户名" => account?.Username,
+            "密码" => account?.Password,
+            "验证码" when TotpGenerator.TryGenerate(account?.TotpSecret ?? "", DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                out var code, out _) => code,
+            _ => null
+        };
+        if (await CopyAsync(value ?? "", field, field is "密码" or "验证码") && View is { } view && _session == session)
+        {
+            view.Recent.Record(id, accountId ?? entry.Accounts.FirstOrDefault()?.Id);
+            view.RefreshRecentOrder();
+        }
     }
 
     private async void OnCloseDetail(object? sender, RoutedEventArgs e) => await CloseDetailAsync();
@@ -300,6 +452,23 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UpdateViewportLimits()
+    {
+        var height = VaultRoot.Bounds.Height;
+        VaultRoot.Classes.Set("short-window", height < 680);
+        // Leave space for both expanded filters, the toolbar and at least one card.
+        const double rowPitch = 44;
+        var rows = Math.Clamp(Math.Floor((height - 424) / (2 * rowPitch)), 2, 5);
+        KindViewport.MaxHeight = TagViewport.MaxHeight = rows * rowPitch + 4;
+    }
+
+    private void UpdateSearchToolbar()
+    {
+        var compact = ItemsListPane.Bounds.Width < 620;
+        SpaceSelector.Width = compact ? 112 : 190;
+        SearchBox.Watermark = compact ? "搜索名称、账号或拼音" : "搜索名称、账号或拼音，空格组合关键词";
+    }
+
     private void UpdateAccountColumns()
     {
         var width = AccountScroller.Bounds.Width - AccountScroller.Padding.Left - AccountScroller.Padding.Right;
@@ -309,7 +478,7 @@ public partial class MainWindow : Window
             _updatingAccountColumns = true;
             try
             {
-                View?.SetColumns((int)(width / AccountCardMinWidth));
+                View?.SetColumns(DesktopPreferences.Current.CompactList ? 1 : (int)(width / AccountCardMinWidth));
             }
             finally
             {
@@ -374,6 +543,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            (list == KindFiltersList ? KindViewport : TagViewport).Offset = default;
             list.Height = 48;
         }
 
@@ -393,6 +563,7 @@ public partial class MainWindow : Window
     {
         _kindFiltersExpanded = false;
         _tagFiltersExpanded = false;
+        KindViewport.Offset = TagViewport.Offset = default;
         KindFiltersList.Height = 48;
         TagFiltersList.Height = 48;
         KindFiltersCollapsedIcon.IsVisible = true;
@@ -445,8 +616,25 @@ public partial class MainWindow : Window
         SearchBox.Focus();
     }
 
-    private void OnSearchKeyDown(object? sender, KeyEventArgs e)
+    private async void OnAdjacent(object? sender, RoutedEventArgs e) =>
+        await AdjacentAsync(sender is Button { Tag: "prev" } ? -1 : 1);
+
+    private async Task AdjacentAsync(int step)
     {
+        if (View is not { } view || view.Entries.Count == 0) return;
+        var position = view.Entries.ToList().FindIndex(x => x.Id == view.DetailId);
+        int next = position < 0 ? 0 : (position + step + view.Entries.Count) % view.Entries.Count;
+        await OpenCardAsync(view, view.Entries[next].Id);
+    }
+
+    private async void OnSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && View is { } owner && owner.Entries.FirstOrDefault() is { } first)
+        {
+            e.Handled = true;
+            await OpenCardAsync(owner, first.Id);
+            return;
+        }
         if (e.Key == Key.Escape && View is { HasSearch: true })
         {
             View.Search = "";
@@ -646,7 +834,7 @@ public partial class MainWindow : Window
         }
         if (View is not null)
         {
-            View.Status = $"已复制{label}。若 30 秒后剪贴板仍是该内容，会自动清除。";
+            View.Status = $"已复制{label}。若 {DesktopPreferences.Current.ClipboardSeconds} 秒后剪贴板仍是该内容，会自动清除。";
         }
         return true;
     }
@@ -726,10 +914,12 @@ public partial class MainWindow : Window
 
         var revision = BeginDetailChange();
         var references = view.ReferencingNames();
-        var message = references.Count == 0
-            ? "删除后无法恢复。确定删除这条记录吗？"
-            : $"以下 {references.Count} 个条目正在使用这把 SSH 密钥：{string.Join("、", references)}。\n删除后会同时解除它们的关联（改回密码认证），且无法恢复。确定删除吗？";
-        if (!await Dialogs.ConfirmDangerAsync(this, "删除条目", message)
+        if (references.Count > 0)
+        {
+            await Dialogs.AlertAsync(this, "密钥仍在使用", "请先解除关联：" + string.Join("、", references));
+            return;
+        }
+        if (!await Dialogs.ConfirmDangerAsync(this, "移入回收站", "可以从管理菜单恢复这条记录。", "移入回收站")
             || View != view || revision != _detailRevision)
         {
             return;
@@ -743,6 +933,10 @@ public partial class MainWindow : Window
                 {
                     _cloudSync?.NotifyLocalChanged();
                 }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            {
+                await Dialogs.AlertAsync(this, "无法移入回收站", ex.Message);
             }
             finally
             {
@@ -784,7 +978,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        AuditRoot.Show(View.Audit());
+        AuditRoot.Show(View.Audit(), _session != null && DeviceUnlock.Enabled(_session.VaultPath));
         ShowPage(AuditPage);
     }
 
@@ -862,6 +1056,8 @@ public partial class MainWindow : Window
                 nav.Classes.Remove("active");
             }
         }
+
+        if (previous == SettingsPage && page != SettingsPage) SettingsRoot.LeavePage();
 
         if (page != TotpPage)
         {

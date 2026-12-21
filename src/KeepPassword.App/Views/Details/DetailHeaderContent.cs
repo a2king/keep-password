@@ -23,6 +23,11 @@ public static class DetailHeaderContent
         // 花括号：接口密钥。
         VaultItemKind.ApiCredential => "M8,4 C5,4 6,10 3,12 C6,14 5,20 8,20 M16,4 C19,4 18,10 21,12 C18,14 19,20 16,20 M12,12 L12.01,12",
         // 三个相连的节点：集群。
+        VaultItemKind.SecureNote => "M5 3H19V21H5Z M9 8H15 M9 12H15 M9 16H13",
+        VaultItemKind.Wifi => "M2 9Q12 -1 22 9 M5 13Q12 6 19 13 M9 17Q12 14 15 17 M12 20V20.5",
+        VaultItemKind.PaymentCard => "M2 5H22V19H2Z M2 10H22 M6 15H11",
+        VaultItemKind.Identity => "M2 5H22V19H2Z M6 10A2 2 0 1 0 10 10A2 2 0 1 0 6 10 M5 16Q8 12 11 16 M14 10H19 M14 14H18",
+        VaultItemKind.RecoveryCodes => "M9 3L6 21 M18 3L15 21 M3 9H21 M3 15H21",
         VaultItemKind.Cluster => "M9.5,5 A2.5,2.5 0 1,0 14.5,5 A2.5,2.5 0 1,0 9.5,5 M3.5,19 A2.5,2.5 0 1,0 8.5,19 A2.5,2.5 0 1,0 3.5,19 M15.5,19 A2.5,2.5 0 1,0 20.5,19 A2.5,2.5 0 1,0 15.5,19 M10.8,7.2 L7.2,16.8 M13.2,7.2 L16.8,16.8 M8.5,19 L15.5,19",
         _ => "M10,14 C4,18 0,11 4,7 C8,3 15,7 11,13 L20,22 M15,17 L18,14 M18,20 L21,17"
     };

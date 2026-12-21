@@ -16,6 +16,92 @@ namespace KeepPassword.App.Tests;
 
 public class DetailDrawerTests
 {
+    [AvaloniaTheory]
+    [InlineData(1040, 600)]
+    [InlineData(1360, 800)]
+    [InlineData(1920, 1080)]
+    public async Task ExpandedFiltersKeepAccountListAndLockButtonAccessible(int width, int height)
+    {
+        using var fixture = await DrawerFixture.CreateAsync(60, 42);
+        var window = fixture.Window;
+        window.Width = width;
+        window.Height = height;
+        await fixture.WaitUntilAsync(() => window.ClientSize == new Size(width, height));
+        fixture.ClickEntry(fixture.First.Id);
+        await fixture.WaitUntilAsync(() => fixture.IsOpen);
+        var button = window.FindControl<Button>("VaultLockButton")!;
+        var bottom = button.TranslatePoint(new Point(0, button.Bounds.Height), window)!.Value.Y;
+        Assert.True(bottom <= height, $"Lock button bottom {bottom} exceeds height {height}");
+        Assert.True(window.FindControl<TextBox>("SearchBox")!.Bounds.Width >= 220);
+        foreach (var toggle in new[] { "KindFiltersToggleButton", "TagFiltersToggleButton" })
+        {
+            window.FindControl<Button>(toggle)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.True(fixture.List.Bounds.Height >= 160, $"Only {fixture.List.Bounds.Height} left after {toggle}");
+        }
+        var tags = window.FindControl<ScrollViewer>("TagViewport")!;
+        Assert.True(tags.Extent.Height > tags.Viewport.Height);
+        tags.ScrollToEnd();
+        window.UpdateLayout();
+        Assert.True(tags.Offset.Y > 0);
+        window.FindControl<Button>("TagFiltersToggleButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(0, tags.Offset.Y);
+    }
+
+    [AvaloniaFact]
+    public async Task PersonalTemplatesSaveAndRemaskInTheDrawer()
+    {
+        using var fixture = await DrawerFixture.CreateAsync();
+        var window = fixture.Window;
+        var view = window.View!;
+        var menu = Assert.IsType<MenuFlyout>(window.FindControl<Button>("NewItemButton")!.Flyout);
+        foreach (var kind in VaultItemKinds.All.Where(VaultItemKinds.IsPersonal))
+        {
+            var option = menu.Items.OfType<MenuItem>().Single(x => Equals(x.Tag, VaultItemKinds.Code(kind)));
+            option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await fixture.WaitUntilAsync(() => fixture.IsOpen && view.IsNewItem && view.Kind == kind);
+            view.Name = "个人资料" + kind;
+            Assert.False(view.ShowAccounts);
+            foreach (var field in view.PresetFields) field.Value = "test-private";
+            Assert.Null(view.Save());
+            Assert.All(view.PresetFields, f => { Assert.False(f.Revealed); Assert.Equal("test-private", f.Value); });
+        }
+        view.Search = "test-private";
+        Assert.Empty(view.Entries);
+        view.Search = "grzl";
+        Assert.Equal(5, view.Entries.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task SwitchingFromUnsavedNewDatabase_PreservesDraftUntilDiscardIsConfirmed()
+    {
+        using var fixture = await DrawerFixture.CreateAsync();
+        var window = fixture.Window;
+        var menu = Assert.IsType<MenuFlyout>(window.FindControl<Button>("NewItemButton")!.Flyout);
+        var newDatabase = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "database"));
+        newDatabase.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await fixture.WaitUntilAsync(() => fixture.IsOpen && window.View?.IsNewItem == true);
+        var view = window.View!;
+        view.Name = "Unsaved database";
+        window.UpdateLayout();
+
+        fixture.ClickEntry(fixture.First.Id);
+        var dialog = Assert.Single(window.OwnedWindows);
+        dialog.Close();
+        await Task.Yield();
+        Assert.True(view.IsNewItem);
+        Assert.Equal("Unsaved database", view.Name);
+
+        fixture.ClickEntry(fixture.First.Id);
+        dialog = Assert.Single(window.OwnedWindows);
+        dialog.UpdateLayout();
+        dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "放弃修改"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await fixture.WaitUntilAsync(() => fixture.IsOpen && view.DetailId == fixture.First.Id);
+        Assert.False(view.IsNewItem);
+        Assert.Equal(fixture.First.Name, fixture.DisplayedTitle);
+    }
+
     [AvaloniaFact]
     public async Task EntryAndCloseButtons_SlideFixedWidthDrawerInBothDirections()
     {

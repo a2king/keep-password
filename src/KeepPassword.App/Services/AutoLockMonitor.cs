@@ -72,7 +72,8 @@ public sealed class AutoLockMonitor : IDisposable
         }
 
         var idle = WindowsIdle.Read();
-        if (SessionLockPolicy.ShouldLock(idle, workstationLocked: false, suspending: false))
+        var minutes = DesktopPreferences.Current.IdleMinutes;
+        if (minutes > 0 && idle >= TimeSpan.FromMinutes(minutes))
         {
             DispatchLock();
         }
@@ -81,7 +82,8 @@ public sealed class AutoLockMonitor : IDisposable
     [SupportedOSPlatform("windows")]
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff)
+        if (e.Reason == SessionSwitchReason.SessionLogoff
+            || (e.Reason == SessionSwitchReason.SessionLock && DesktopPreferences.Current.LockOnWorkstationLock))
         {
             DispatchLock();
         }
@@ -90,7 +92,7 @@ public sealed class AutoLockMonitor : IDisposable
     [SupportedOSPlatform("windows")]
     private void OnPowerMode(object sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Suspend)
+        if (e.Mode == PowerModes.Suspend && DesktopPreferences.Current.LockOnSuspend)
         {
             DispatchLock();
         }

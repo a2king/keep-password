@@ -2,6 +2,53 @@ function focusKey(tabId) {
   return `password-frame-${tabId}`;
 }
 
+// Registration drafts are tab-bound and short-lived. Nothing is stored on disk.
+const registrationDrafts = new Map();
+const REGISTRATION_TTL_MS = 60_000;
+
+function clearRegistration(tabId) {
+  const draft = registrationDrafts.get(tabId);
+  if (!draft) return;
+  clearTimeout(draft.timer);
+  registrationDrafts.delete(tabId);
+  if (draft.readyUrl) chrome.action.setBadgeText({ tabId, text: "" });
+}
+
+function webAddress(value) {
+  try {
+    const address = new URL(value);
+    return /^https?:$/.test(address.protocol) ? address : null;
+  } catch {
+    return null;
+  }
+}
+
+function handleRegistration(message, sender) {
+  const source = webAddress(sender.url);
+  if (!sender.tab || sender.frameId !== 0 || !source || sender.documentLifecycle === "prerender") return;
+  const tabId = sender.tab.id;
+  if (message.type === "registration-submitted") {
+    if (typeof message.username !== "string" || !message.username.trim() || message.username.length > 512
+      || typeof message.password !== "string" || !message.password || message.password.length > 4096) return;
+    clearRegistration(tabId);
+    if (registrationDrafts.size >= 10) clearRegistration(registrationDrafts.keys().next().value);
+    registrationDrafts.set(tabId, {
+      source, username: message.username.trim(), password: message.password, readyUrl: null, token: randomToken(),
+      timer: setTimeout(() => clearRegistration(tabId), REGISTRATION_TTL_MS)
+    });
+    return;
+  }
+  const draft = registrationDrafts.get(tabId);
+  if (!draft || draft.readyUrl || source.origin !== draft.source.origin || source.pathname === draft.source.pathname) return;
+  draft.readyUrl = sender.url;
+  draft.documentId = sender.documentId;
+  chrome.action.setBadgeBackgroundColor({ tabId, color: "#245fe6" });
+  chrome.action.setBadgeText({ tabId, text: "+" });
+  if (sender.tab.active && chrome.action.openPopup) {
+    chrome.action.openPopup({ windowId: sender.tab.windowId }).catch(() => {});
+  }
+}
+
 function showResult(tabId, response) {
   const messages = {
     filled: "已填入登录信息。",
@@ -11,19 +58,27 @@ function showResult(tabId, response) {
   };
   let message = response && (response.message || messages[response.type]);
   if (message && /native messaging host not found|specified native messaging host|access to the specified native messaging host/i.test(message)) {
-    message = "浏览器还没有连上 Keep Password。请先打开桌面端，然后完全退出并重新打开 Edge 后再试。";
+    message = "浏览器还没有连上 Keep Password。请先打开桌面端，然后完全退出并重新打开当前浏览器后再试。";
   }
   message = message || "无法完成填充，请检查 Keep Password 是否已启动。";
   const success = response && ["filled", "candidates", "ready"].includes(response.type);
   chrome.action.setBadgeText({ tabId, text: response && response.type === "candidates" ? "…" : success ? "OK" : "!" });
   chrome.action.setBadgeBackgroundColor({ tabId, color: success ? "#287b46" : "#b44335" });
   const title = response && response.type === "candidates"
-    ? "请选择账号并输入短密钥授权填入。"
+    ? "请选择要填入的账号。"
     : message;
   chrome.action.setTitle({ tabId, title: `Keep Password：${title}` });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.url === chrome.runtime.getURL("popup.html") && !sender.tab) {
+    return handlePopup(message, sendResponse);
+  }
+  if (message?.type === "registration-submitted" || message?.type === "registration-completed-page") {
+    handleRegistration(message, sender);
+    sendResponse({ type: "ready" });
+    return false;
+  }
   if (message && typeof message.type === "string" && message.type.startsWith("chooser-")) {
     return handleChooserMessage(message, sender, sendResponse);
   }
@@ -39,7 +94,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return true;
   }
-  if (!message || !["discover", "discover-candidates", "fill-candidate"].includes(message.type)) {
+  if (!message || !["discover", "discover-candidates"].includes(message.type)) {
     return false;
   }
 
@@ -56,6 +111,157 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }, sendResponse);
   return true;
 });
+
+function handlePopup(message, reply) {
+  const operation = message?.type;
+  if (operation === "popup-search") {
+    sendNative({ type: "browser-search", title: String(message.query || "").trim().slice(0, 128) }, reply);
+    return true;
+  }
+  if (operation === "popup-spaces") {
+    sendNative({ type: "browser-spaces", shortKey: message.shortKey }, reply);
+    return true;
+  }
+  if (!["popup-assist", "popup-copy", "popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read",
+    "popup-registration", "popup-registration-list", "popup-registration-dismiss", "popup-registration-save"].includes(operation)) return false;
+  chrome.tabs.query({ active: true, currentWindow: true }, async ([tab]) => {
+    if (operation.startsWith("popup-registration")) {
+      const draft = registrationDrafts.get(tab?.id);
+      let url = tab?.url;
+      if (draft?.readyUrl && !url) {
+        // Opening the toolbar popup programmatically may not expose Tab.url.
+        const target = { frameId: 0 };
+        if (draft.documentId) target.documentId = draft.documentId;
+        try {
+          const page = await chrome.tabs.sendMessage(tab.id, { type: "registration-check-document" }, target);
+          if (registrationDrafts.get(tab.id) === draft) url = page?.url;
+        } catch {
+          // The document that produced the prompt is gone.
+        }
+      }
+      if (operation === "popup-registration") {
+        reply(draft?.readyUrl && draft.readyUrl === url
+          ? { type: "registration", url, username: draft.username, token: draft.token } : { type: "ready" });
+        return;
+      }
+      if (!draft || draft.readyUrl !== url || message.url !== url || message.token !== draft.token) {
+        reply({ type: "error", message: "保存提示已过期或页面已变化。" });
+        return;
+      }
+      if (operation === "popup-registration-list") {
+        sendNative({ type: "discover-candidates", url: draft.source.origin }, result => {
+          if (registrationDrafts.get(tab.id) !== draft) reply({ type: "error", message: "保存提示已过期。" });
+          else reply({ ...result, url });
+        });
+        return;
+      }
+      if (operation === "popup-registration-dismiss") {
+        clearRegistration(tab.id);
+        reply({ type: "ready" });
+        return;
+      }
+      if (draft.saving) {
+        reply({ type: "error", message: "请等待当前保存完成。" });
+        return;
+      }
+      draft.saving = true;
+      sendNative({
+        type: message.accountId && message.entryId ? "browser-update" : "browser-save", url: draft.source.origin,
+        ...(message.accountId && message.entryId ? { accountId: message.accountId, entryId: message.entryId } : {}),
+        username: draft.username, password: draft.password, shortKey: message.shortKey, space: message.space
+      }, result => {
+        draft.saving = false;
+        if (["saved", "unchanged"].includes(result?.type) && registrationDrafts.get(tab.id) === draft) clearRegistration(tab.id);
+        reply(result);
+      });
+      return;
+    }
+    if (!tab?.url || !/^https?:\/\//i.test(tab.url)) {
+      reply({ type: "error", reason: "unsupported-page", message: "请打开 HTTP 或 HTTPS 网站。" });
+      return;
+    }
+    const url = tab.url;
+    if (operation === "popup-fill") {
+      requestFill(tab.id);
+      reply({ type: "ready" });
+      return;
+    }
+    if (operation !== "popup-list" && message.url !== url) {
+      reply({ type: "error", message: "页面已变化，请重新打开插件。" });
+      return;
+    }
+    if (operation === "popup-assist") {
+      if (url.startsWith("https://")) {
+        try {
+          const result = await chrome.tabs.sendMessage(tab.id, { type: "popup-assist", url }, { frameId: 0 });
+          if (result?.type === "armed") { reply({ type: "armed" }); return; }
+        } catch { /* A new document needs another explicit request. */ }
+      }
+      reply({ type: "error", message: "请在 HTTPS 登录页刷新后重试。" });
+      return;
+    }
+    if (operation === "popup-copy") {
+      if (!["username", "password", "otp"].includes(message.field) || !message.entryId || !message.accountId) {
+        reply({ type: "error", message: "请选择可复制的账号字段。" });
+        return;
+      }
+      sendNative({ type: "copy-" + message.field, url, entryId: message.entryId, accountId: message.accountId }, result => {
+        if (result?.type === "copied" || result?.type === "locked") reply({ type: result.type });
+        else reply({ type: "error", message: result?.message || "复制失败，请确认桌面端已更新。" });
+      });
+      return;
+    }
+    if (operation === "popup-read") {
+      try {
+        const form = await chrome.tabs.sendMessage(tab.id, { type: "popup-read", url }, { frameId: 0 });
+        if (form?.type === "form") {
+          reply(form);
+          return;
+        }
+      } catch {
+        // The page may need a refresh after extension installation.
+      }
+      reply({ type: "error", message: "没有找到已填写的新密码字段，可以在这里手动输入。" });
+      return;
+    }
+    const nativeType = {
+      "popup-list": "discover-candidates", "popup-generate": "browser-generate",
+      "popup-save": "browser-save", "popup-update": "browser-update", "popup-otp": "fill-otp"
+    }[operation];
+    let documentToken;
+    if (operation === "popup-otp" || operation === "popup-generate") {
+      try {
+        documentToken = (await chrome.tabs.sendMessage(tab.id, { type: "popup-form", url }, { frameId: 0 }))?.token;
+      } catch {
+        // A newly installed extension may need a page refresh.
+      }
+    }
+    sendNative({
+      type: nativeType, url, entryId: message.entryId, accountId: message.accountId,
+      username: message.username, password: message.password, shortKey: message.shortKey, space: message.space
+    }, async (result) => {
+      if (result?.type === "generated" || result?.type === "otp") {
+        const generated = result.type === "generated";
+        let filled = false;
+        if (documentToken) {
+          try {
+            filled = (await chrome.tabs.sendMessage(tab.id, {
+              type: generated ? "popup-new-password" : "popup-otp-fill", url, token: documentToken,
+              value: generated ? result.password : result.code
+            }, { frameId: 0 }))?.filled === true;
+          } catch {
+            // The document can navigate while the native host verifies authorization.
+          }
+        }
+        reply(generated ? { ...result, filled } : filled ? { type: "filled" }
+          : { type: "error", message: "当前页面没有可用的验证码输入框，请点选后重试。" });
+        return;
+      }
+      reply(operation === "popup-list" ? { ...result, url } : result);
+    });
+  });
+  return true;
+}
 
 // 常驻 native port：宿主进程只启动一次，之后每条请求只是一次管道读写。
 // 打开的 native port 也让 MV3 service worker 保持唤醒，空闲一段时间后主动断开。
@@ -94,7 +300,8 @@ function sendNative(message, callback, retried = false) {
   }, NATIVE_TIMEOUT_MS);
   state.pending.set(requestId, entry);
   try {
-    state.port.postMessage({ ...message, requestId });
+    const browser = typeof navigator !== "undefined" && /\bEdg\//.test(navigator.userAgent) ? "edge" : "chrome";
+    state.port.postMessage({ ...message, browser, requestId });
   } catch (error) {
     // port 已失效但 onDisconnect 还没到：换一个新 port 重试一次。
     clearTimeout(entry.timer);
@@ -185,11 +392,21 @@ function requestFill(tabId, automatic = false) {
   });
 }
 
+const otpKey = tabId => `recent-login-${tabId}`;
 chrome.tabs.onRemoved.addListener((tabId) => {
+  chrome.storage.session.remove(otpKey(tabId));
+  clearRegistration(tabId);
   chrome.storage.session.remove(focusKey(tabId));
   endTabSessions(tabId);
 });
 chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.url) chrome.storage.session.get(otpKey(tabId), stored => {
+    const prior = stored[otpKey(tabId)];
+    if (prior && prior.origin !== webAddress(change.url)?.origin) chrome.storage.session.remove(otpKey(tabId));
+  });
+  const draft = registrationDrafts.get(tabId);
+  if (draft && change.url && (webAddress(change.url)?.origin !== draft.source.origin
+    || (draft.readyUrl && change.url !== draft.readyUrl))) clearRegistration(tabId);
   if (change.status === "loading") {
     chrome.storage.session.remove(focusKey(tabId));
     endTabSessions(tabId);
@@ -247,7 +464,8 @@ function cleanCandidates(list) {
     accountId: String((item && item.accountId) || ""),
     name: String((item && item.name) || ""),
     username: String((item && item.username) || ""),
-    domain: String((item && item.domain) || "")
+    domain: String((item && item.domain) || ""),
+    website: String((item && item.website) || "")
   })).filter((item) => item.id && item.accountId);
 }
 
@@ -306,7 +524,7 @@ function openSession(sessions, probe, message, sender, sendResponse) {
   }
   const session = {
     tabId, frameId: sender.frameId, documentId: sender.documentId, url: sender.url,
-    title: String(message.title || ""), mode: message.mode === "username" ? "username" : "password",
+    title: String(message.title || ""), mode: ["otp", "username"].includes(message.mode) ? message.mode : "password",
     candidates: cleanCandidates(message.candidates), nonce: randomToken()
   };
   sessions[probe] = session;
@@ -376,6 +594,14 @@ function findByNonce(sessions, nonce, tabId) {
   return null;
 }
 
+function recentLogin(session, done) {
+  if (session.mode !== "otp" || session.frameId !== 0) return done(null);
+  chrome.storage.session.get(otpKey(session.tabId), stored => {
+    const prior = stored[otpKey(session.tabId)];
+    done(prior && prior.expires > Date.now() && prior.origin === webAddress(session.url)?.origin ? prior : null);
+  });
+}
+
 function submitFill(probe, session, message, port) {
   const candidate = session.candidates.find((item) => item.id === message.entryId && item.accountId === message.accountId);
   if (!candidate) {
@@ -383,21 +609,36 @@ function submitFill(probe, session, message, port) {
     return;
   }
   // 地址取自会话：是密码框所在 frame 打开候选框时浏览器报告的地址，而不是候选框页面自己说的。
+  const otp = session.mode === "otp";
   sendNative({
-    type: "fill-candidate", url: session.url, title: session.title,
+    type: otp ? "fill-otp" : "fill-candidate", url: session.url, title: session.title,
     entryId: candidate.id, accountId: candidate.accountId, shortKey: String(message.shortKey || "")
   }, (result) => {
-    if (!result || result.type !== "fill") {
+    if (chooserSessions[probe] !== session || chooserPorts.get(probe) !== port) return;
+    if (result?.type === "locked") {
+      port.postMessage({ type: "locked" });
+      return;
+    }
+    if (!result || result.type !== (otp ? "otp" : "fill")) {
       port.postMessage({ type: "error", message: (result && result.message) || "无法完成填充。" });
       return;
     }
-    const fill = { type: "chooser-fill", probe, username: result.username || "", password: result.password || "" };
+    const fill = otp ? { type: "chooser-fill", probe, code: result.code }
+      : { type: "chooser-fill", probe, username: result.username || "", password: result.password || "" };
     result.username = "";
     result.password = "";
+    result.code = "";
     tellFrame(session.tabId, frameTarget(session), fill, (reply) => {
+      if (otp) fill.code = "";
       fill.username = "";
       fill.password = "";
       if (reply && reply.type === "filled") {
+        if (session.mode === "password" && session.frameId === 0 && chooserSessions[probe] === session) {
+          chrome.storage.session.set({ [otpKey(session.tabId)]: {
+            id: candidate.id, accountId: candidate.accountId, origin: webAddress(session.url).origin,
+            expires: Date.now() + 180000
+          } });
+        }
         endSession(probe, { skipFrame: session.frameId });
       } else {
         port.postMessage({ type: "error", message: (reply && reply.message) || "登录页面或输入框已变化，请重新点击。" });
@@ -428,7 +669,13 @@ chrome.runtime.onConnect.addListener((port) => {
         probe = found;
         chooserPorts.set(probe, port);
         const session = sessions[probe];
-        port.postMessage({ type: "init", candidates: session.candidates, mode: session.mode });
+        recentLogin(session, prior => {
+          if (chooserPorts.get(probe) !== port) return;
+          const candidates = session.candidates.map(item => prior && item.id === prior.id && item.accountId === prior.accountId
+            ? { ...item, recentLogin: true } : item);
+          candidates.sort((a, b) => Number(!!b.recentLogin) - Number(!!a.recentLogin));
+          port.postMessage({ type: "init", candidates, mode: session.mode });
+        });
         return;
       }
       const session = probe && sessions[probe];

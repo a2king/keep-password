@@ -126,6 +126,7 @@ public sealed class CustomFieldEditorView : SecretFieldView
 public sealed class AccountEditorView : ViewModelBase
 {
     private readonly Action _changed;
+    private readonly IReadOnlyList<PreviousPassword> _passwordHistory;
     private string _note;
     private bool _showPassword = true;
     private bool _showAuth;
@@ -138,6 +139,7 @@ public sealed class AccountEditorView : ViewModelBase
     public AccountEditorView(VaultAccount account, bool canGenerate, Action changed)
     {
         Id = account.Id;
+        _passwordHistory = account.PasswordHistory.ToArray();
         _note = account.Note;
         _useKey = account.Auth == FieldKeys.AuthSshKey;
         _sshKeyId = account.SshKeyId;
@@ -318,6 +320,7 @@ public sealed class AccountEditorView : ViewModelBase
         Id = Id,
         Username = UsernameField.Value,
         Password = ShowPassword ? PasswordField.Value : "",
+        PasswordHistory = _passwordHistory.ToList(),
         Note = Note,
         TotpSecret = ShowTotp && !string.IsNullOrWhiteSpace(TotpField.Value) ? TotpField.Value.Trim() : null,
         Auth = ShowAuth && _useKey ? FieldKeys.AuthSshKey : "",

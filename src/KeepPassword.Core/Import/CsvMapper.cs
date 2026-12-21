@@ -114,6 +114,7 @@ public static class CsvMapper
         targets.Add(new ImportTarget(Note, "备注"));
         targets.Add(new ImportTarget(Space, "空间分类"));
         targets.Add(new ImportTarget(Tags, "账号标签（多个用 ; 分隔）"));
+        targets.Add(new ImportTarget(FieldPrefix + FieldKeys.Environment, "旧版环境列（转为标签）"));
         targets.Add(new ImportTarget(Favorite, "收藏（是/否）"));
         return targets;
     }
@@ -260,6 +261,7 @@ public static class CsvMapper
             }
         }
 
+        VaultLabels.MigrateLegacyEnvironment(entry);
         ItemTemplates.ApplyDefaults(entry);
         if (entry.Name.Trim().Length == 0)
         {

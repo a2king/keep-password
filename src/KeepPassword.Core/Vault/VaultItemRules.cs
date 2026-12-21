@@ -20,6 +20,9 @@ public static class VaultItemRules
             return accountError;
         }
 
+        if (entry.Kind == VaultItemKind.Login && entry.Field(FieldKeys.BrowserMatch).Trim() is not ("" or "主机" or "来源" or "路径"))
+            return "网址匹配可留空，或填写主机、来源、路径。";
+
         if (entry.CustomFields.Count > MaxCustomFields)
         {
             return $"自定义字段最多 {MaxCustomFields} 个。";
@@ -48,6 +51,13 @@ public static class VaultItemRules
             {
                 return "字段内容过长。";
             }
+        }
+
+        if (VaultItemKinds.IsPersonal(entry.Kind))
+        {
+            if (string.IsNullOrWhiteSpace(entry.Name)) return "请填写便于搜索的名称。";
+            var required = ItemTemplates.Fields(entry)[0];
+            if (string.IsNullOrWhiteSpace(entry.Field(required.Key))) return $"请填写{required.Label}。";
         }
 
         return entry.Kind switch

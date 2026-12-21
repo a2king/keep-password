@@ -6,10 +6,79 @@ const vm = require("node:vm");
 
 const backgroundSource = readFileSync(join(__dirname, "..", "background.js"), "utf8");
 const contentSource = readFileSync(join(__dirname, "..", "content.js"), "utf8");
+const chooserSource = readFileSync(join(__dirname, "..", "chooser.js"), "utf8");
 
 function event() {
   return { listeners: [], addListener(callback) { this.listeners.push(callback); } };
 }
+
+test("chooser tries the shared session and asks for a key only when locked", () => {
+  const elements = new Map();
+  const sent = [];
+  const port = { onMessage: event(), onDisconnect: event(), postMessage: message => sent.push(message) };
+  let hideThumb;
+  function element() {
+    const classes = new Set();
+    return {
+      children: [], style: {}, offsetTop: 0, offsetHeight: 42, scrollHeight: 42,
+      classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) },
+      listeners: {},
+      appendChild(child) { this.children.push(child); },
+      replaceChildren() { this.children = []; },
+      querySelectorAll() { return this.children; },
+      addEventListener(type, callback) { this.listeners[type] = callback; },
+      focus() { this.focused = true; }
+    };
+  }
+  const sandbox = {
+    setTimeout(callback) { hideThumb = callback; return 1; },
+    clearTimeout() { hideThumb = undefined; },
+    document: {
+      querySelector(selector) {
+        if (!elements.has(selector)) elements.set(selector, element());
+        return elements.get(selector);
+      },
+      createElement: element,
+      addEventListener() {}
+    },
+    window: { parent: { postMessage() {} }, addEventListener() {} },
+    chrome: { runtime: { connect: () => port } }
+  };
+  vm.runInNewContext(chooserSource, sandbox);
+  const list = elements.get(".list");
+  const key = elements.get(".key");
+  const input = elements.get(".key-input");
+  sandbox.onMessage({ type: "init", candidates: [{
+    id: "entry", accountId: "account", username: "tester", name: "后台",
+    website: "http://intranet:8080/admin"
+  }] });
+  assert.equal(key.classList.contains("visible"), false);
+  assert.equal(list.classList.contains("scrolling"), false);
+  list.listeners.scroll();
+  assert.equal(list.classList.contains("scrolling"), true);
+  hideThumb();
+  assert.equal(list.classList.contains("scrolling"), false);
+  assert.equal(list.children[0].children[0].textContent, "tester");
+  assert.equal(list.children[0].children[1].textContent, "http://intranet:8080/admin · 后台");
+  list.children[0].listeners.click();
+  assert.equal(key.classList.contains("visible"), true);
+  assert.equal(list.style.display, "none");
+  assert.equal(input.hidden, true);
+  assert.deepEqual({ ...sent.shift() }, { type: "fill", entryId: "entry", accountId: "account", shortKey: "" });
+  sandbox.onMessage({ type: "locked" });
+  assert.equal(input.hidden, false);
+  assert.equal(input.focused, true);
+  input.value = "test-key";
+  key.listeners.submit({ preventDefault() {} });
+  assert.deepEqual({ ...sent[0] }, { type: "fill", entryId: "entry", accountId: "account", shortKey: "test-key" });
+  assert.equal(input.value, "");
+  Object.defineProperty(sandbox.chrome.runtime, "lastError", {
+    get() { throw new Error("Extension context invalidated."); }
+  });
+  port.onDisconnect.listeners[0]();
+  assert.equal(elements.get(".box").hidden, true);
+  assert.equal(sent.length, 1);
+});
 
 function background(store = {}, frameReply = null) {
   const sent = [];
@@ -51,7 +120,7 @@ function background(store = {}, frameReply = null) {
     }
   };
   vm.runInNewContext(backgroundSource, {
-    chrome, crypto: require("node:crypto").webcrypto,
+    chrome, URL, crypto: require("node:crypto").webcrypto,
     setTimeout(callback, ms) { timers.set(++timerId, { callback, ms }); return timerId; },
     clearTimeout(id) { timers.delete(id); }
   });
@@ -133,6 +202,120 @@ test("a page that is not the extension chooser cannot open a chooser port", () =
   assert.equal(port.disconnected, true);
 });
 
+test("only the extension popup can request vault spaces or unlock via browser-spaces", () => {
+  const harness = background();
+  const msg = { type: "popup-spaces", shortKey: "dummy" };
+  const page = { tab: { id: 2 }, url: "https://example.test" };
+  assert.equal(harness.receive(msg, page, () => {}), false);
+  assert.equal(harness.receive({ type: "browser-spaces" }, page, () => {}), false);
+  assert.equal(harness.nativeMessages.length, 0);
+  let result;
+  harness.receive(msg, { url: "chrome-extension://kp/popup.html" }, reply => { result = reply; });
+  const native = harness.nativeMessages[0];
+  assert.equal(native.type, "browser-spaces");
+  assert.equal(native.shortKey, "dummy");
+  harness.port.onMessage.listeners[0]({ type: "spaces", spaces: ["Work"], requestId: native.requestId });
+  assert.equal(result.spaces[0], "Work");
+});
+
+test("website frames cannot invoke the popup write command and stale popup targets cannot save", () => {
+  const harness = background();
+  harness.chrome.tabs.query = (_query, callback) => callback([{ id: 2, url: "https://service.example/change" }]);
+  const request = { type: "popup-update", url: "https://service.example/old", password: "dummy" };
+  assert.equal(harness.receive(request, { tab: { id: 2 }, url: "https://service.example/change" }, () => {}), false);
+  let result;
+  const popup = { url: "chrome-extension://kp/popup.html" };
+  assert.equal(harness.receive(request, popup, reply => { result = reply; }), true);
+  assert.equal(result.type, "error");
+  assert.equal(harness.nativeMessages.length, 0);
+
+  const current = "https://service.example/change";
+  assert.equal(harness.receive({ ...request, url: current }, popup, () => {}), true);
+  assert.equal(harness.nativeMessages[0].type, "browser-update");
+  assert.equal(harness.nativeMessages[0].url, current);
+});
+
+test("the popup sends an OTP to the captured document and receives status only", async () => {
+  const harness = background();
+  const url = "https://service.example/verify";
+  harness.chrome.tabs.query = (_query, callback) => callback([{ id: 2, url }]);
+  const messages = [];
+  harness.chrome.tabs.sendMessage = async (_tabId, message) => {
+    messages.push(message);
+    return message.type === "popup-form" ? { token: "current-document" } : { filled: true };
+  };
+  const result = new Promise(resolve => harness.receive({ type: "popup-otp", url, shortKey: "dummy" },
+    { url: "chrome-extension://kp/popup.html" }, resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  const request = harness.nativeMessages[0];
+  assert.equal(request.type, "fill-otp");
+  harness.port.onMessage.listeners[0]({ type: "otp", code: "123456", requestId: request.requestId });
+  assert.equal((await result).type, "filled");
+  assert.equal((await result).code, undefined);
+  assert.equal(messages[1].token, "current-document");
+  assert.equal(messages[1].url, url);
+});
+
+test("only popup can request a global search and search cannot ask for fill", () => {
+  const h = background();
+  const message = { type: "popup-search", query: " mail ", password: "ignored" };
+  h.receive(message, { tab: { id: 2 }, url: "https://example.test" }, () => {});
+  assert.equal(h.nativeMessages.length, 0);
+  h.receive(message, { url: "chrome-extension://kp/popup.html" }, () => {});
+  assert.equal(h.nativeMessages[0].type, "browser-search");
+  assert.equal(h.nativeMessages[0].title, "mail");
+  assert.equal(h.nativeMessages[0].password, undefined);
+});
+
+for (const update of [false, true])
+test((update ? "update" : "registration") + " waits for same origin and popup approval", async () => {
+  const harness = background();
+  let activeTab = { id: 4, url: "https://test.example/signup" };
+  harness.chrome.tabs.query = (_query, reply) => reply([activeTab]);
+  const popup = { url: "chrome-extension://kp/popup.html" };
+  const request = (message, sender = popup) => new Promise(resolve => harness.receive(message, sender, resolve));
+  const submission = { type: "registration-submitted", username: "test-user", password: "placeholder" };
+  await request(submission, { tab: activeTab, frameId: 0, url: activeTab.url });
+  assert.equal((await request({ type: "popup-registration" })).type, "ready");
+  assert.equal(harness.nativeMessages.length, 0);
+  await request({ type: "registration-completed-page" }, { tab: { id: 8 }, frameId: 0, url: "https://test.example/welcome" });
+  await request({ type: "registration-completed-page" }, { tab: activeTab, frameId: 0, url: "https://other.example/welcome" });
+  assert.equal((await request({ type: "popup-registration" })).type, "ready");
+  const url = "https://test.example/welcome";
+  await request({ type: "registration-completed-page" }, { tab: activeTab, documentId: "destination", frameId: 0, url });
+  activeTab = { id: 4 };
+  harness.chrome.tabs.sendMessage = async (_tabId, message, target) => {
+    assert.equal(message.type, "registration-check-document");
+    assert.equal(target.documentId, "destination");
+    return { url };
+  };
+  const draft = await request({ type: "popup-registration" });
+  assert.equal(draft.username, "test-user");
+  assert.equal(draft.password, undefined);
+  const save = { type: "popup-registration-save", url, token: draft.token, space: "Work" };
+  assert.equal((await request({ ...save, token: "wrong" })).type, "error");
+  assert.equal(harness.nativeMessages.length, 0);
+  if (update) Object.assign(save, { accountId: "account", entryId: "entry" });
+  const lookup = request({ type: "popup-registration-list", url, token: draft.token });
+  await new Promise(resolve => setImmediate(resolve));
+  const query = harness.nativeMessages.shift();
+  assert.equal(query.type, "discover-candidates");
+  assert.equal(query.url, "https://test.example");
+  harness.port.onMessage.listeners[0]({ type: "noMatch", requestId: query.requestId });
+  assert.equal((await lookup).url, url);
+  const response = request(save);
+  await new Promise(resolve => setImmediate(resolve));
+  const native = harness.nativeMessages[0];
+  assert.equal(native.type, update ? "browser-update" : "browser-save");
+  assert.equal(native.accountId, update ? "account" : undefined);
+  assert.equal(native.url, "https://test.example");
+  assert.equal(native.password, "placeholder");
+  assert.equal(native.space, "Work");
+  harness.port.onMessage.listeners[0]({ type: "saved", requestId: native.requestId });
+  assert.equal((await response).type, "saved");
+  assert.equal((await request({ type: "popup-registration" })).type, "ready");
+});
+
 test("one request reaches only the last focused frame, including after worker suspension", () => {
   const first = background();
   first.receive({ type: "password-focused" }, { tab: { id: 7 }, frameId: 0, documentId: "old-document" }, () => {});
@@ -180,12 +363,12 @@ test("an older host that answers once without requestId still serves every reque
   const replies = [];
   const sender = { tab: { id: 5 }, url: "https://real.example/login" };
   harness.receive({ type: "discover-candidates" }, sender, (value) => replies.push(value.type));
-  harness.receive({ type: "fill-candidate", shortKey: "key" }, sender, (value) => replies.push(value.type));
+  harness.receive({ type: "discover" }, sender, (value) => replies.push(value.type));
   harness.port.onMessage.listeners[0]({ type: "noMatch" });
   harness.port.onDisconnect.listeners[0]();
   assert.deepEqual(replies, ["noMatch"]);
   assert.equal(harness.connects(), 2);
-  assert.equal(harness.nativeMessages.at(-1).type, "fill-candidate");
+  assert.equal(harness.nativeMessages.at(-1).type, "discover");
   harness.ports[1].onMessage.listeners[0]({ type: "fill", username: "a", password: "b" });
   assert.deepEqual(replies, ["noMatch", "fill"]);
 });
@@ -213,7 +396,7 @@ test("matching uses the browser-reported frame URL and preserves host errors", (
   assert.match(response.message, /not found/);
 });
 
-test("candidate and fill-candidate messages are forwarded without replacing the browser URL", () => {
+test("discovery uses the browser URL and raw content messages cannot request credentials", () => {
   const harness = background();
   harness.receive({ type: "discover-candidates", url: "https://forged.example", title: "Login" },
     { tab: { id: 5 }, url: "https://real.example/login" }, () => {});
@@ -222,9 +405,7 @@ test("candidate and fill-candidate messages are forwarded without replacing the 
 
   harness.receive({ type: "fill-candidate", entryId: "entry", accountId: "account", shortKey: "key" },
     { tab: { id: 5 }, url: "https://real.example/login" }, () => {});
-  assert.equal(harness.nativeMessages[1].type, "fill-candidate");
-  assert.equal(harness.nativeMessages[1].entryId, "entry");
-  assert.equal(harness.nativeMessages[1].url, "https://real.example/login");
+  assert.equal(harness.nativeMessages.length, 1);
 });
 
 test("a missing content script gives visible toolbar guidance", () => {
@@ -239,7 +420,7 @@ test("a missing content script gives visible toolbar guidance", () => {
   assert.match(harness.titles[0].title, /刷新登录网页/);
 });
 
-function content() {
+function content({ readOnly = false } = {}) {
   const listeners = {};
   const inputs = [];
   const requests = [];
@@ -262,6 +443,7 @@ function content() {
   }
   const username = new Input("text");
   const password = new Input("password");
+  password.readOnly = readOnly;
   inputs.push(username, password);
   const document = {
     title: "Login", activeElement: password,
@@ -277,14 +459,69 @@ function content() {
       else { callback({ type: "ready" }); }
     }
   } };
-  vm.runInNewContext(contentSource, {
+  const context = vm.createContext({
     HTMLInputElement: Input, document, location, chrome,
     Event: class { constructor(type) { this.type = type; } },
     setTimeout: () => 1, clearTimeout() {}
   });
+  vm.runInContext(contentSource, context);
   return { username, password, notices, requests, location,
-    receive: chrome.runtime.onMessage.listeners[0] };
+    runtime: chrome.runtime, listeners, context, receive: chrome.runtime.onMessage.listeners[0] };
 }
+
+test("closing a chooser on a page left open across extension reload is silent", () => {
+  const harness = content();
+  harness.receive({ type: "fill-request" }, {}, () => {});
+  harness.requests[0].callback({ type: "candidates", candidates: [{ id: "e", accountId: "a" }] });
+  vm.runInContext("mounted = { probe: chooser.probe, iframe: { remove() { globalThis.removed = true; } } };", harness.context);
+  let calls = 0;
+  harness.runtime.sendMessage = () => {
+    calls++;
+    throw new Error("Extension context invalidated.");
+  };
+  harness.listeners.pointerdown({ target: {} });
+  harness.listeners.focusin({ target: harness.password, isTrusted: true });
+  assert.equal(harness.context.removed, true);
+  assert.equal(calls, 1);
+  assert.deepEqual(harness.notices, []);
+});
+
+test("a discovery callback reporting an invalidated context stays quiet", () => {
+  const harness = content();
+  let reply;
+  harness.receive({ type: "fill-request" }, {}, (value) => { reply = value; });
+  harness.runtime.lastError = { message: "Extension context invalidated." };
+  harness.requests[0].callback(undefined);
+  assert.equal(reply.type, "ready");
+  assert.deepEqual(harness.notices, []);
+});
+
+test("a throwing lastError getter retires the old page without using its reply", () => {
+  const harness = content();
+  let reply;
+  harness.receive({ type: "fill-request" }, {}, (value) => { reply = value; });
+  Object.defineProperty(harness.runtime, "lastError", {
+    get() { throw new Error("Extension context invalidated."); }
+  });
+  const response = { type: "fill", username: "stale", password: "dummy" };
+  harness.requests[0].callback(response);
+  harness.listeners.focusin({ target: harness.password, isTrusted: true });
+  assert.equal(harness.requests.length, 1);
+  assert.equal(reply.type, "ready");
+  assert.equal(harness.password.value, "");
+  assert.deepEqual(harness.notices, []);
+});
+
+test("a throwing getURL getter stops old chooser mounts", () => {
+  const harness = content();
+  Object.defineProperty(harness.runtime, "getURL", {
+    get() { throw new Error("Extension context invalidated."); }
+  });
+  let reply;
+  harness.receive({ type: "chooser-mount", probe: "old", nonce: "old" }, {}, value => { reply = value; });
+  assert.equal(reply.type, "failed");
+  assert.equal(vm.runInContext("runtimeInvalidated && !mounted", harness.context), true);
+});
 
 test("controlled inputs get native values and input/change events after approval", () => {
   const harness = content();
@@ -354,11 +591,11 @@ test("candidates closer to the page address come first and the menu stays under 
     { domain: "example.com", name: "根" }
   ], sandbox.location.href);
   assert.deepEqual(ordered.map((item) => item.name), ["近", "根", "远"]);
-  // 普通宽度的输入框：候选框与输入框左右对齐、同宽，位于下方 8px。
+  // 宽输入框下方仍显示紧凑的候选面板。
   const frame = sandbox.chooserFrame({ left: 240, right: 640, top: 100, bottom: 132 }, 1000);
   assert.equal(frame.left, 240);
   assert.equal(frame.top, 140);
-  assert.equal(frame.width, 400);
+  assert.equal(frame.width, 320);
   // 很窄的输入框：保持左对齐，宽度不小于 260（短密钥输入行需要空间）。
   const narrow = sandbox.chooserFrame({ left: 240, right: 420, top: 100, bottom: 132 }, 1000);
   assert.equal(narrow.left, 240);
@@ -458,15 +695,14 @@ test("a username field on a page that already shows a password waits for the pas
 });
 
 test("a read-only password box does not request credentials", () => {
-  const harness = content();
-  harness.password.readOnly = true;
+  const harness = content({ readOnly: true });
   let result;
   harness.receive({ type: "fill-request" }, {}, (response) => { result = response; });
   assert.equal(harness.requests.length, 0);
   assert.equal(result.type, "error");
 });
 
-function cachedContent() {
+function cachedContent({ loading = false } = {}) {
   const listeners = {};
   const requests = [];
   const notices = [];
@@ -481,7 +717,7 @@ function cachedContent() {
   }
   const password = new Input("password");
   const document = {
-    title: "Login", activeElement: null,
+    title: "Login", activeElement: null, readyState: loading ? "loading" : "complete",
     addEventListener(name, callback) { listeners[name] = callback; },
     querySelector: (selector) => (selector.includes('input[type="password"]') ? password : null),
     querySelectorAll: () => [password],
@@ -502,27 +738,39 @@ function cachedContent() {
     setTimeout: () => 1, clearTimeout() {}
   });
   return { password, requests, notices, receive: chrome.runtime.onMessage.listeners[0],
+    finishLoading: () => listeners.DOMContentLoaded(),
+    setFocusedPassword: () => { document.activeElement = password; },
     focus: () => listeners.focusin({ target: password, isTrusted: true }),
     advance: (ms) => { now += ms; } };
 }
 
-test("a login page prefetches candidates once and focus uses the cached answer", () => {
+test("document-start activation picks up a password box that already has focus at DOMContentLoaded", () => {
+  const harness = cachedContent({ loading: true });
+  assert.equal(harness.requests.length, 0);
+  harness.setFocusedPassword();
+  harness.finishLoading();
+  assert.equal(harness.requests.length, 1);
+  assert.equal(harness.requests[0].message.type, "discover-candidates");
+});
+
+test("focus rechecks an earlier no-match and can open the chooser without refreshing", () => {
   const harness = cachedContent();
   assert.equal(harness.requests.length, 1);
   assert.equal(harness.requests[0].message.type, "discover-candidates");
   harness.requests[0].callback({ type: "noMatch" });
 
   harness.focus();
-  assert.equal(harness.requests.length, 1);
+  assert.equal(harness.requests.length, 2);
 
   let result;
-  assert.equal(harness.receive({ type: "fill-request" }, {}, (value) => { result = value; }), false);
-  assert.equal(result.type, "noMatch");
-  assert.match(harness.notices.at(-1), /没有匹配/);
+  assert.equal(harness.receive({ type: "fill-request" }, {}, (value) => { result = value; }), true);
+  assert.equal(harness.requests.length, 2);
+  harness.requests[1].callback({ type: "candidates", candidates: [{ id: "e", accountId: "a" }] });
+  assert.equal(result.type, "candidates");
 
   harness.advance(3000);
   harness.focus();
-  assert.equal(harness.requests.length, 2);
+  assert.equal(harness.requests.length, 3);
 });
 
 test("focus while the prefetch is still pending joins it instead of sending another request", () => {
@@ -536,4 +784,151 @@ test("focus while the prefetch is still pending joins it instead of sending anot
   assert.match(harness.notices.at(-1), /先解锁/);
   harness.receive({ type: "fill-request" }, {}, () => {});
   assert.equal(harness.requests.length, 2);
+});
+
+test("OTP chooser filters candidates, rejects stale pages and fills six separate digits", () => {
+  for (const stale of [false, true]) {
+    const h = content();
+    h.requests[0]?.callback({ type: "ready" });
+    const fields = Array.from({ length: 6 }, () => new h.context.HTMLInputElement("tel"));
+    const scope = { textContent: "验证器应用", querySelectorAll: () => fields, querySelector: () => null };
+    for (const field of fields) Object.assign(field, { parentElement: scope, maxLength: 1, name: "otp" });
+    h.context.document.querySelectorAll = () => fields;
+    let opened;
+    h.runtime.sendMessage = (message, callback) => {
+      if (message.type === "discover-candidates") return callback({ type: "candidates", candidates: [
+        { id: "e", accountId: "a", hasTotp: true }, { id: "e", accountId: "b" }
+      ] });
+      if (message.type === "chooser-open") opened = message;
+      callback({ type: "ready" });
+    };
+    h.context.scanOtp();
+    assert.equal(opened.mode, "otp");
+    assert.equal(opened.candidates.length, 1);
+    if (stale) h.location.href += "/changed";
+    const reply = h.context.receiveFill({ probe: opened.probe, code: "012345" });
+    assert.equal(reply.type, stale ? "error" : "filled");
+    assert.equal(fields.map(field => field.value).join(""), stale ? "" : "012345");
+  }
+});
+
+test("OTP recognition excludes SMS, email, captcha and unrelated numeric inputs", () => {
+  const h = content();
+  const field = h.username;
+  field.maxLength = 6;
+  assert.equal(h.context.otpFields(field).length, 0);
+  field.getAttribute = key => key === "autocomplete" ? "one-time-code" : null;
+  for (const label of ["短信验证码", "email code", "captcha"]) {
+    field.placeholder = label;
+    assert.equal(h.context.otpFields(field).length, 0);
+  }
+  field.placeholder = "Authenticator code";
+  assert.equal(h.context.fillOtp([field], field, "012345"), true);
+  assert.equal(field.value, "012345");
+  assert.equal(h.context.fillOtp([field], field, "333333"), false);
+});
+
+test("recent login only affects same-origin ordering and OTP still checks desktop lock state", () => {
+  const h = background();
+  const sender = { tab: { id: 2 }, frameId: 0, documentId: "doc", url: "https://example.com/login" };
+  function open(mode, url, probe) {
+    let nonce;
+    h.receive({ type: "chooser-open", mode, probe, candidates: [{ id: "e", accountId: "a" }] },
+      { ...sender, url }, reply => { nonce = reply.nonce; });
+    const port = h.connect({ ...sender, url: "chrome-extension://kp/chooser.html" });
+    port.onMessage.listeners[0]({ type: "hello", nonce });
+    return port;
+  }
+  const login = open("password", sender.url, "login");
+  login.onMessage.listeners[0]({ type: "fill", entryId: "e", accountId: "a", shortKey: "dummy" });
+  h.port.onMessage.listeners[0]({ type: "fill", password: "dummy",
+    requestId: h.nativeMessages.at(-1).requestId });
+  assert.equal(open("otp", "https://other.example", "other").posted[0].candidates[0].recentLogin, undefined);
+  const otp = open("otp", "https://example.com/mfa", "otp");
+  assert.equal(otp.posted[0].candidates[0].recentLogin, true);
+  assert.ok(!JSON.stringify(h.store).includes("dummy"));
+  otp.onMessage.listeners[0]({ type: "fill", entryId: "e", accountId: "a" });
+  assert.equal(h.nativeMessages.at(-1).type, "fill-otp");
+  assert.equal(h.nativeMessages.at(-1).shortKey, "");
+  h.port.onMessage.listeners[0]({ type: "locked", requestId: h.nativeMessages.at(-1).requestId });
+  assert.equal(otp.posted.at(-1).type, "locked");
+  otp.onMessage.listeners[0]({ type: "fill", entryId: "e", accountId: "a", shortKey: "test-key" });
+  assert.equal(h.nativeMessages.at(-1).shortKey, "test-key");
+  h.port.onMessage.listeners[0]({ type: "otp", code: "123456", requestId: h.nativeMessages.at(-1).requestId });
+  assert.equal(h.sent.at(-1).message.type, "chooser-fill");
+});
+
+test("popup saves directly when unlocked and preserves the form if the desktop locks mid-edit", async () => {
+  const elements = new Map();
+  function byId(id) {
+    if (!elements.has(id)) elements.set(id, {
+      value: "", classList: { toggle() {} }, focus() {}, reset() {}, addEventListener() {},
+      append() {}, replaceChildren() {}
+    });
+    return elements.get(id);
+  }
+  const saves = [];
+  let locked = false;
+  const sandbox = {
+    document: { getElementById: byId, querySelectorAll: () => [] },
+    URL, Option: class {},
+    chrome: { runtime: { async sendMessage(message) {
+      if (message.type === "popup-spaces") return { type: "spaces", spaces: [] };
+      if (message.type === "popup-list") return { type: "noMatch", url: "https://example.test/" };
+      if (message.type === "popup-save") {
+        saves.push(message);
+        if (locked && !message.shortKey) return { type: "locked" };
+        return { type: "saved" };
+      }
+      return { type: "ready" };
+    } } }
+  };
+  await vm.runInNewContext(readFileSync(join(__dirname, "..", "popup.js"), "utf8"), sandbox);
+  const submit = () => byId("controls").onsubmit({ preventDefault() {} });
+  for (locked of [false, true]) {
+    byId("create").onclick();
+    assert.equal(byId("keyField").hidden, true);
+    byId("username").value = "user";
+    byId("password").value = "example";
+    await submit();
+    assert.equal(saves.at(-1).shortKey, undefined);
+    if (locked) {
+      assert.equal(byId("keyField").hidden, false);
+      assert.equal(byId("password").value, "example");
+      byId("key").value = "test-key";
+      await submit();
+      assert.equal(saves.at(-1).shortKey, "test-key");
+      assert.equal(byId("key").value, "");
+    }
+    assert.equal(byId("controls").hidden, true);
+  }
+});
+
+test("copy is popup-only, checks the current page, and returns no credentials", () => {
+  const h = background();
+  const url = "https://example.com/login";
+  h.chrome.tabs.query = (_, callback) => callback([{ id: 2, url }]);
+  const popup = { url: "chrome-extension://kp/popup.html" };
+  const msg = { type: "popup-copy", field: "password", url, entryId: "entry", accountId: "account" };
+  assert.equal(h.receive(msg, { tab: { id: 2 }, url }, () => {}), false);
+  for (const invalid of [{ ...msg, url: url + "old" }, { ...msg, field: "secret" }]) {
+    let response;
+    h.receive(invalid, popup, result => { response = result; });
+    assert.equal(response.type, "error");
+  }
+  assert.equal(h.nativeMessages.length, 0);
+  for (const field of ["username", "password", "otp"]) {
+    let result;
+    h.receive({ ...msg, field }, popup, value => { result = value; });
+    const native = h.nativeMessages.at(-1);
+    assert.equal(native.type, "copy-" + field);
+    assert.equal(native.url, url);
+    assert.equal(native.accountId, msg.accountId);
+    h.port.onMessage.listeners[0]({ type: "copied", requestId: native.requestId, password: "dummy", code: "012345" });
+    assert.deepEqual({ ...result }, { type: "copied" });
+  }
+  let locked;
+  h.receive(msg, popup, value => { locked = value; });
+  h.port.onMessage.listeners[0]({ type: "locked", requestId: h.nativeMessages.at(-1).requestId });
+  assert.equal(locked.type, "locked");
 });

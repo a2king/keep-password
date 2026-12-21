@@ -418,5 +418,5 @@ internal sealed class ObjectBackupWindow : Window
         Children = { new TextBlock { Text = label, Classes = { "muted" } }, input }
     };
 
-    private static TextBox Secret() => new() { PasswordChar = '•', MaxLength = 8192 };
+    private static TextBox Secret() => new ProtectedTextBox { PasswordChar = '•', MaxLength = 8192 };
 }

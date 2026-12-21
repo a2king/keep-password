@@ -264,7 +264,7 @@ public sealed partial class VaultSession : IDisposable
             lock (_gate)
             {
                 EnsureUnlocked();
-                return _entries.Where(entry => !entry.IsDeleted).Select(entry => entry.Clone()).ToList();
+                return _entries.Where(entry => entry.Active).Select(entry => entry.Clone()).ToList();
             }
         }
     }
@@ -325,6 +325,15 @@ public sealed partial class VaultSession : IDisposable
                 throw new ArgumentException("关联的 SSH 密钥不存在。", nameof(entry));
             }
 
+            if (index >= 0)
+            {
+                foreach (var next in copy.Accounts)
+                {
+                    var old = _entries[index].Accounts.FirstOrDefault(a => a.Id == next.Id);
+                    if (old is null || old.Password.Length == 0 || next.Password.Length == 0 || old.Password == next.Password) continue;
+                    next.PasswordHistory = old.PasswordHistory.Prepend(new PreviousPassword(old.Password, DateTimeOffset.UtcNow)).Take(10).ToList();
+                }
+            }
             Commit(copy, index);
         }
     }
@@ -527,6 +536,35 @@ public sealed partial class VaultSession : IDisposable
         else
         {
             _entries[index] = copy;
+        }
+    }
+
+    internal void SaveBrowserLogin(VaultEntry entry)
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            var index = _entries.FindIndex(item => item.Id == entry.Id);
+            var before = index < 0 ? null : _entries[index];
+            var spaces = _labels.Spaces.ToArray();
+            var tags = _labels.Tags.ToArray();
+            Upsert(entry);
+            try
+            {
+                WriteCurrentFile();
+            }
+            catch
+            {
+                if (before is null) _entries.RemoveAt(_entries.Count - 1);
+                else _entries[index] = before;
+                _labels.Spaces.Clear();
+                _labels.Spaces.AddRange(spaces);
+                _labels.Tags.Clear();
+                _labels.Tags.AddRange(tags);
+                throw;
+            }
+
+            AutofillIndexStore.Write(_path, AliveEntries(_entries));
         }
     }
 

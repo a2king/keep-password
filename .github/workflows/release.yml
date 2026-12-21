@@ -76,6 +76,7 @@ jobs:
             "$dir/KeepPassword-Setup-win-x64.exe.sha256",
             "$dir/KeepPassword-win-x64.zip",
             "$dir/KeepPassword-Chrome-Extension-${{ github.ref_name }}.zip",
+            "$dir/KeepPassword-Chrome-Web-Store-${{ github.ref_name }}.zip",
             "$dir/KeepPassword-Edge-Extension-${{ github.ref_name }}.zip"
           )
           if (Test-Path "$dir/KeepPassword-Setup-win-x64.exe.sig") { $files += "$dir/KeepPassword-Setup-win-x64.exe.sig" }

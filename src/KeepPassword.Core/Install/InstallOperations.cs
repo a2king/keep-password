@@ -167,7 +167,7 @@ public static class InstallOperations
         var hostExe = Path.Combine(targetRoot, "KeepPassword.NativeHost.exe");
         if (File.Exists(hostExe))
         {
-            progress?.Report(new InstallProgress(94, "正在连接浏览器扩展…", "核对 Edge 扩展的本机连接"));
+            progress?.Report(new InstallProgress(94, "正在配置浏览器扩展…", "配置 Chrome 和 Edge 自动填充"));
             var discovered = options.DiscoveredOrigins ?? NativeHostRegistration.DiscoverOrigins();
             NativeHostRegistration.Register(hostExe, where, discovered, registry);
         }

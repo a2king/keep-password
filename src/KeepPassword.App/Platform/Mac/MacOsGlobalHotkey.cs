@@ -21,13 +21,15 @@ internal sealed class MacOsGlobalHotkey : IDisposable
     ];
 
     private readonly EventHandlerProc _handler;
+    private readonly uint _id;
     private nint _handlerRef;
     private EventHotKeyRef _hotKeyRef;
     private bool _registered;
     private bool _disposed;
 
-    public MacOsGlobalHotkey()
+    public MacOsGlobalHotkey(uint id = 1)
     {
+        _id = id;
         _handler = OnHotKey;
         var status = InstallEventHandler(
             GetApplicationEventTarget(),
@@ -52,7 +54,7 @@ internal sealed class MacOsGlobalHotkey : IDisposable
             return false;
         }
 
-        var id = new EventHotKeyId { Signature = 0x4B505744, Id = 1 }; // 'KPWD'
+        var id = new EventHotKeyId { Signature = 0x4B505744, Id = _id }; // 'KPWD'
         var status = RegisterEventHotKey(
             keyCode,
             hotkey.CarbonModifiers,
@@ -92,6 +94,12 @@ internal sealed class MacOsGlobalHotkey : IDisposable
 
     private nint OnHotKey(nint nextHandler, nint theEvent, nint userData)
     {
+        const uint directObject = 0x2D2D2D2D;
+        const uint hotkeyIdType = 0x686B6964;
+        const int eventNotHandled = -9874;
+        if (GetEventParameter(theEvent, directObject, hotkeyIdType, 0, 8, 0, out var hotkey) != 0
+            || hotkey.Signature != 0x4B505744 || hotkey.Id != _id)
+            return eventNotHandled;
         Pressed?.Invoke();
         return 0;
     }
@@ -145,4 +153,8 @@ internal sealed class MacOsGlobalHotkey : IDisposable
 
     [DllImport(Carbon)]
     private static extern int UnregisterEventHotKey(EventHotKeyRef hotKey);
+
+    [DllImport(Carbon)]
+    private static extern int GetEventParameter(nint eventRef, uint name, uint desiredType, nint actualType,
+        uint bufferSize, nint actualSize, out EventHotKeyId hotkey);
 }

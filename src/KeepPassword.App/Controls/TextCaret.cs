@@ -28,6 +28,7 @@ public sealed class TextCaret : Control
     private readonly TextPresenter _presenter;
     private readonly DispatcherTimer _blink = new();
     private bool _blinkOn = true;
+    private bool _caretUpdatePending;
 
     private TextCaret(TextBox box, TextPresenter presenter)
     {
@@ -86,9 +87,17 @@ public sealed class TextCaret : Control
 
     private void OnCaretMoved(object? sender, EventArgs e)
     {
-        Restart();
-        // TextPresenter 自己只把零宽的光标位置滚进视口，行尾那条光标会落在视口外；排在它之后再补一次。
-        if (_box.IsFocused) Dispatcher.UIThread.Post(BringCaretIntoView, DispatcherPriority.Background);
+        // TextPresenter 也会在 Render 中触发此事件，不能在回调里同步调用 InvalidateVisual。
+        if (_caretUpdatePending) return;
+        _caretUpdatePending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _caretUpdatePending = false;
+            if (this.GetVisualRoot() is null) return;
+            Restart();
+            // TextPresenter 只把零宽的光标位置滚进视口，这里再把整条光标滚进来。
+            BringCaretIntoView();
+        }, DispatcherPriority.Background);
     }
 
     // 获得焦点、移动光标或输入时光标先常亮，再开始闪烁，与系统输入框一致。

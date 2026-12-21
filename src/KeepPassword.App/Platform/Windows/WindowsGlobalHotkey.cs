@@ -16,7 +16,7 @@ internal sealed class WindowsGlobalHotkey : IDisposable
     private static readonly nint HwndMessage = -3;
 
     private readonly WndProc _proc;
-    private readonly string _className = "KeepPassword.Hotkey." + Environment.ProcessId;
+    private readonly string _className = "KeepPassword.Hotkey." + Environment.ProcessId + "." + Guid.NewGuid().ToString("N");
     private nint _hwnd;
     private bool _registered;
 
@@ -38,7 +38,9 @@ internal sealed class WindowsGlobalHotkey : IDisposable
         _hwnd = CreateWindowEx(0, _className, "", 0, 0, 0, 0, 0, HwndMessage, 0, windowClass.hInstance, 0);
         if (_hwnd == 0)
         {
-            throw new Win32Exception(Marshal.GetLastWin32Error());
+            var error = Marshal.GetLastWin32Error();
+            UnregisterClass(_className, windowClass.hInstance);
+            throw new Win32Exception(error);
         }
     }
 
