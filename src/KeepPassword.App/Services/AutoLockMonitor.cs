@@ -10,6 +10,7 @@ public sealed class AutoLockMonitor : IDisposable
 {
     private readonly Action _lock;
     private readonly DispatcherTimer _timer;
+    private Platform.Mac.MacOsAutoLock? _mac;
     private bool _started;
     private bool _locked;
 
@@ -22,14 +23,22 @@ public sealed class AutoLockMonitor : IDisposable
 
     public void Start()
     {
-        if (_started || !OperatingSystem.IsWindows())
+        if (_started || !(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
         {
             return;
         }
 
         _started = true;
         _locked = false;
-        SubscribeWindowsEvents();
+        if (OperatingSystem.IsWindows())
+        {
+            SubscribeWindowsEvents();
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            _mac = new Platform.Mac.MacOsAutoLock(OnMacSessionLock);
+        }
+
         _timer.Start();
     }
 
@@ -45,6 +54,26 @@ public sealed class AutoLockMonitor : IDisposable
         if (OperatingSystem.IsWindows())
         {
             UnsubscribeWindowsEvents();
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            _mac?.Dispose();
+        }
+
+        _mac = null;
+    }
+
+    private void OnMacSessionLock()
+    {
+        if (!_started)
+        {
+            return;
+        }
+
+        if (DesktopPreferences.Current.LockOnWorkstationLock || DesktopPreferences.Current.LockOnSuspend)
+        {
+            DispatchLock();
         }
     }
 
@@ -71,7 +100,7 @@ public sealed class AutoLockMonitor : IDisposable
             return;
         }
 
-        var idle = WindowsIdle.Read();
+        var idle = OperatingSystem.IsMacOS() ? Platform.Mac.MacOsAutoLock.ReadIdle() : WindowsIdle.Read();
         var minutes = DesktopPreferences.Current.IdleMinutes;
         if (minutes > 0 && idle >= TimeSpan.FromMinutes(minutes))
         {

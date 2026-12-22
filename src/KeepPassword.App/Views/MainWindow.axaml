@@ -20,6 +20,27 @@
         ExtendClientAreaTitleBarHeightHint="32"
         Padding="{Binding $self.OffScreenMargin}"
         Icon="/Assets/app.ico">
+  <NativeMenu.Menu>
+    <NativeMenu>
+      <NativeMenuItem Header="文件">
+        <NativeMenu>
+          <NativeMenuItem Header="新建条目" Gesture="Meta+N" Click="OnNewItemMenu" />
+          <NativeMenuItem Header="保存条目" Gesture="Meta+S" Click="OnSaveMenu" />
+          <NativeMenuItem Header="锁定" Click="OnLockMenu" />
+        </NativeMenu>
+      </NativeMenuItem>
+      <NativeMenuItem Header="编辑">
+        <NativeMenu>
+          <NativeMenuItem Header="搜索条目" Gesture="Meta+F" Click="OnFindMenu" />
+        </NativeMenu>
+      </NativeMenuItem>
+      <NativeMenuItem Header="窗口">
+        <NativeMenu>
+          <NativeMenuItem Header="显示主窗口" Click="OnShowMenu" />
+        </NativeMenu>
+      </NativeMenuItem>
+    </NativeMenu>
+  </NativeMenu.Menu>
   <Window.Resources>
     <DataTemplate x:Key="FieldBody" x:DataType="vm:FieldEditorView">
       <StackPanel>
@@ -66,7 +87,7 @@
   <Grid x:Name="VaultRoot" x:DataType="vm:MainViewModel" ColumnDefinitions="88,*" IsVisible="False">
     <!-- 左侧极客现代导航侧栏 -->
     <Border Background="{DynamicResource Kp.Sidebar}" BorderBrush="{DynamicResource Kp.Border}" BorderThickness="0,0,1,0">
-      <DockPanel Margin="0,24,0,12">
+      <DockPanel x:Name="VaultSidebar" Margin="0,24,0,12">
         <StackPanel DockPanel.Dock="Top" Spacing="6">
           <Image Source="/Assets/logo.png" Width="40" Height="40" HorizontalAlignment="Center" Margin="0,4,0,12" />
           <Button x:Name="NavItems" Classes="nav active" Click="OnNavItems" ToolTip.Tip="保险库条目">
@@ -675,6 +696,10 @@
     </Grid>
   </Grid>
   <views:UnlockView x:Name="UnlockRoot" />
-  <Border Height="32" VerticalAlignment="Top" Background="Transparent" PointerPressed="OnTitleBarPressed" />
+  <Border Height="32" VerticalAlignment="Top" Background="Transparent" PointerPressed="OnTitleBarPressed">
+    <TextBlock x:Name="MacWindowTitle" Text="Keep Password" IsVisible="False" IsHitTestVisible="False"
+               HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
+               Foreground="{DynamicResource Kp.TextMuted}" />
+  </Border>
   </Panel>
 </Window>

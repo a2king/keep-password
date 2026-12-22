@@ -247,7 +247,7 @@ public class QuickSearchWindowTests
 
             void Shortcut(Key key) => search.RaiseEvent(new KeyEventArgs
             {
-                RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = KeyModifiers.Control
+                RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = ShortcutPreferences.CommandModifier
             });
             Shortcut(Key.U);
             await WaitForAsync(() => window.FindControl<TextBlock>("CopiedLabel")!.Text == "用户名已复制");

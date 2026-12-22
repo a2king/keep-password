@@ -70,7 +70,7 @@
 
   <Grid ColumnDefinitions="224,*">
     <Border Background="{DynamicResource Kp.UnlockSide}" BorderBrush="{DynamicResource Kp.Border}" BorderThickness="0,0,1,0">
-      <TextBlock Text="Keep Password" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Kp.Text}" Margin="16,9,0,0" VerticalAlignment="Top" HorizontalAlignment="Left" />
+      <TextBlock x:Name="BrandText" Text="Keep Password" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Kp.Text}" Margin="16,9,0,0" VerticalAlignment="Top" HorizontalAlignment="Left" />
     </Border>
 
     <ScrollViewer x:Name="Scroller" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">

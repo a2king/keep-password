@@ -58,16 +58,20 @@ public sealed class GitHubUpdateClient : IDisposable
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken)
                 .ConfigureAwait(false);
-            var release = await ParseReleaseAsync(stream, cancellationToken).ConfigureAwait(false);
+            var release = OperatingSystem.IsMacOS()
+                ? await ParseMacReleaseAsync(stream, cancellationToken).ConfigureAwait(false)
+                : await ParseReleaseAsync(stream, cancellationToken).ConfigureAwait(false);
             if (release is null)
             {
                 return new UpdateCheckResult(
                     currentVersion,
                     null,
                     false,
-                    "最新发布缺少安装包或校验文件，请确认 Release 中包含 "
-                    + UpdatePaths.SetupAssetName + "、" + UpdatePaths.Sha256AssetName
-                    + (_trustedKeys.Count > 0 ? " 与 " + UpdatePaths.SignatureAssetName : "") + "。");
+                    OperatingSystem.IsMacOS()
+                        ? "最新发布缺少可识别的版本号。"
+                        : "最新发布缺少安装包或校验文件，请确认 Release 中包含 "
+                          + UpdatePaths.SetupAssetName + "、" + UpdatePaths.Sha256AssetName
+                          + (_trustedKeys.Count > 0 ? " 与 " + UpdatePaths.SignatureAssetName : "") + "。");
             }
 
             if (!AppVersion.TryParse(currentVersion, out var current)
@@ -226,6 +230,43 @@ public sealed class GitHubUpdateClient : IDisposable
     {
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
         return ParseReleaseDocument(doc.RootElement);
+    }
+
+    /// <summary>Mac 便携包按版本检查更新，不要求 Windows 安装包资源。</summary>
+    private static async Task<UpdateRelease?> ParseMacReleaseAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("tag_name", out var tagEl))
+        {
+            return null;
+        }
+
+        var tag = tagEl.GetString();
+        if (string.IsNullOrWhiteSpace(tag) || !AppVersion.TryParse(tag, out var version))
+        {
+            return null;
+        }
+
+        var zipUrl = UpdatePaths.ReleasesPageUrl;
+        if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+        {
+            var rid = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+                == System.Runtime.InteropServices.Architecture.Arm64 ? "osx-arm64" : "osx-x64";
+            var expected = $"KeepPassword-{version}-{rid}.zip";
+            foreach (var asset in assets.EnumerateArray())
+            {
+                var name = asset.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
+                var url = asset.TryGetProperty("browser_download_url", out var urlEl) ? urlEl.GetString() : null;
+                if (string.Equals(name, expected, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(url))
+                {
+                    zipUrl = url;
+                    break;
+                }
+            }
+        }
+
+        return new UpdateRelease(tag.Trim(), version.ToString(), zipUrl, zipUrl);
     }
 
     private static UpdateRelease? ParseReleaseDocument(JsonElement root)

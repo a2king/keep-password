@@ -16,21 +16,30 @@ public sealed record QrScanResult(IReadOnlyList<ScannedTotp> Codes, int IgnoredC
 
 public static class QrScreenScanner
 {
-    public static bool IsSupported => OperatingSystem.IsWindows();
+    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
 
     /// <summary>识别当前所有显示器上的 otpauth://totp 二维码；扫描期间本窗口不参与截图。</summary>
     public static async Task<QrScanResult> ScanAsync(Window owner)
     {
-        if (!OperatingSystem.IsWindows())
+        if (!IsSupported)
         {
             return new QrScanResult([], 0, false);
         }
 
         var hwnd = owner.TryGetPlatformHandle()?.Handle ?? 0;
-        var excluded = WindowsScreenCapture.ExcludeFromCapture(hwnd, true);
+        var excluded = false;
+        if (OperatingSystem.IsWindows())
+        {
+            excluded = WindowsScreenCapture.ExcludeFromCapture(hwnd, true);
+        }
         var state = owner.WindowState;
         try
         {
+            if (OperatingSystem.IsMacOS())
+            {
+                Platform.Mac.MacOsScreenCapture.RequestAccess();
+            }
+
             if (!excluded)
             {
                 owner.WindowState = WindowState.Minimized;
@@ -62,7 +71,7 @@ public static class QrScreenScanner
         }
         finally
         {
-            if (excluded)
+            if (excluded && OperatingSystem.IsWindows())
             {
                 WindowsScreenCapture.ExcludeFromCapture(hwnd, false);
             }
@@ -74,21 +83,29 @@ public static class QrScreenScanner
         }
     }
 
-    [SupportedOSPlatform("windows")]
     private static IReadOnlyList<string> CaptureAndDecode()
     {
-        if (WindowsScreenCapture.Capture() is not { } screen)
+        (byte[] Pixels, int Width, int Height)? screen = null;
+        if (OperatingSystem.IsMacOS())
+        {
+            screen = Platform.Mac.MacOsScreenCapture.Capture();
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            screen = WindowsScreenCapture.Capture();
+        }
+        if (screen is not { } captured)
         {
             return [];
         }
 
         try
         {
-            return QrCodeScanner.Decode(screen.Pixels, screen.Width, screen.Height);
+            return QrCodeScanner.Decode(captured.Pixels, captured.Width, captured.Height);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(screen.Pixels);
+            CryptographicOperations.ZeroMemory(captured.Pixels);
         }
     }
 }
