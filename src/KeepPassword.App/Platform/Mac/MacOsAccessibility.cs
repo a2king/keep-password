@@ -47,8 +47,13 @@ internal static class MacOsAccessibility
             [KAxTrustedCheckOptionPrompt],
             [KCfBooleanTrue],
             1,
-            nint.Zero,
-            nint.Zero);
+            DictionaryKeyCallbacks,
+            DictionaryValueCallbacks);
+        if (options == 0)
+        {
+            return AXIsProcessTrusted();
+        }
+
         try
         {
             return AXIsProcessTrustedWithOptions(options);
@@ -82,6 +87,13 @@ internal static class MacOsAccessibility
             return false;
         }
 
+        // 本窗口在前台时不要查 AX。创建保险库页的短密钥框会被当成密码框，
+        // 再向 Avalonia 窗口取 automationPeer 会在 macOS 上空指针崩溃。
+        if (FrontmostProcessId() == Environment.ProcessId)
+        {
+            return false;
+        }
+
         var systemWide = AXUIElementCreateSystemWide();
         if (systemWide == 0)
         {
@@ -97,12 +109,12 @@ internal static class MacOsAccessibility
 
             try
             {
-                if (!IsPasswordField(focused))
+                if (AXUIElementGetPid(focused, out processId) != 0 || processId == Environment.ProcessId)
                 {
                     return false;
                 }
 
-                if (AXUIElementGetPid(focused, out processId) != 0 || processId == Environment.ProcessId)
+                if (!IsPasswordField(focused))
                 {
                     return false;
                 }
@@ -476,24 +488,87 @@ internal static class MacOsAccessibility
         }
     }
 
-    // CFBoolean true 是全局常量符号。
-    private static readonly nint KCfBooleanTrue = GetCfBooleanTrue();
+    // kCFBooleanTrue 是 CFBooleanRef 全局变量，导出的是变量地址，必须再读一次指针。
+    // 字典 callbacks 本身就是结构体地址，GetExport 的结果可以直接传给 CFDictionaryCreate。
+    private static readonly nint CoreFoundationHandle = LoadCoreFoundation();
+    private static readonly nint KCfBooleanTrue = ReadCfBooleanTrue();
+    private static readonly nint DictionaryKeyCallbacks = LoadDictionaryCallbacks("kCFTypeDictionaryKeyCallBacks");
+    private static readonly nint DictionaryValueCallbacks = LoadDictionaryCallbacks("kCFTypeDictionaryValueCallBacks");
 
-    private static nint GetCfBooleanTrue()
+    private static nint LoadCoreFoundation()
     {
         if (!OperatingSystem.IsMacOS())
         {
             return 0;
         }
 
-        return dlsym(dlopen(CoreFoundation, 0), "kCFBooleanTrue");
+        return NativeLibrary.Load(CoreFoundation);
     }
 
-    [DllImport("/usr/lib/libSystem.dylib")]
-    private static extern nint dlopen(string path, int mode);
+    private static nint ReadCfBooleanTrue()
+    {
+        if (CoreFoundationHandle == 0)
+        {
+            return 0;
+        }
 
-    [DllImport("/usr/lib/libSystem.dylib")]
-    private static extern nint dlsym(nint handle, string symbol);
+        return Marshal.ReadIntPtr(NativeLibrary.GetExport(CoreFoundationHandle, "kCFBooleanTrue"));
+    }
+
+    private static nint LoadDictionaryCallbacks(string name)
+    {
+        if (CoreFoundationHandle == 0)
+        {
+            return 0;
+        }
+
+        return NativeLibrary.GetExport(CoreFoundationHandle, name);
+    }
+
+    private static int FrontmostProcessId()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return 0;
+        }
+
+        try
+        {
+            NativeLibrary.Load("/System/Library/Frameworks/AppKit.framework/AppKit");
+            var workspaceClass = objc_getClass("NSWorkspace");
+            if (workspaceClass == 0)
+            {
+                return 0;
+            }
+
+            var workspace = objc_msgSend(workspaceClass, sel_registerName("sharedWorkspace"));
+            if (workspace == 0)
+            {
+                return 0;
+            }
+
+            var app = objc_msgSend(workspace, sel_registerName("frontmostApplication"));
+            if (app == 0)
+            {
+                return 0;
+            }
+
+            return (int)objc_msgSend(app, sel_registerName("processIdentifier"));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return 0;
+        }
+    }
+
+    [DllImport("/usr/lib/libobjc.A.dylib")]
+    private static extern nint objc_getClass(string name);
+
+    [DllImport("/usr/lib/libobjc.A.dylib")]
+    private static extern nint sel_registerName(string name);
+
+    [DllImport("/usr/lib/libobjc.A.dylib")]
+    private static extern nint objc_msgSend(nint receiver, nint selector);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct CfRange
