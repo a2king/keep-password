@@ -14,18 +14,29 @@ internal sealed record ShortcutDefinition(ShortcutAction Action, string Title, b
 
 internal static class ShortcutPreferences
 {
-    public static IReadOnlyList<ShortcutDefinition> Definitions { get; } =
-    [
-        new(ShortcutAction.QuickSearch, "快捷搜索", true, new(HotkeyModifiers.Ctrl | HotkeyModifiers.Alt, "Space"), "按一次打开，再按一次关闭"),
-        new(ShortcutAction.Autofill, "程序自动填充", true, AutofillHotkey.Default, "先点击目标程序的密码框"),
-        new(ShortcutAction.Lock, "锁定保险库", true),
-        new(ShortcutAction.ToggleWindow, "显示或隐藏主窗口", true),
-        new(ShortcutAction.Generator, "打开密码生成器", true),
-        new(ShortcutAction.Totp, "打开验证码", true),
-        new(ShortcutAction.Find, "搜索条目", false, new(HotkeyModifiers.Ctrl, "F")),
-        new(ShortcutAction.NewItem, "新建条目", false, new(HotkeyModifiers.Ctrl, "N")),
-        new(ShortcutAction.Save, "保存条目", false, new(HotkeyModifiers.Ctrl, "S"))
-    ];
+    public static IReadOnlyList<ShortcutDefinition> Definitions { get; } = CreateDefinitions();
+
+    private static IReadOnlyList<ShortcutDefinition> CreateDefinitions()
+    {
+        var command = OperatingSystem.IsMacOS() ? HotkeyModifiers.Win : HotkeyModifiers.Ctrl;
+        return
+        [
+            new(ShortcutAction.QuickSearch, "快捷搜索", true, new(command | HotkeyModifiers.Alt, "Space"), "按一次打开，再按一次关闭"),
+            new(ShortcutAction.Autofill, "程序自动填充", true, new(command | HotkeyModifiers.Alt, "K"), "先点击目标程序的密码框"),
+            new(ShortcutAction.Lock, "锁定保险库", true),
+            new(ShortcutAction.ToggleWindow, "显示或隐藏主窗口", true),
+            new(ShortcutAction.Generator, "打开密码生成器", true),
+            new(ShortcutAction.Totp, "打开验证码", true),
+            new(ShortcutAction.Find, "搜索条目", false, new(command, "F")),
+            new(ShortcutAction.NewItem, "新建条目", false, new(command, "N")),
+            new(ShortcutAction.Save, "保存条目", false, new(command, "S"))
+        ];
+    }
+
+    public static string Describe(AutofillHotkey? hotkey) => hotkey?.ToDisplayString() ?? "未设置";
+
+    public static KeyModifiers CommandModifier =>
+        OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
 
     private sealed record Registration(IDisposable Owner, Func<AutofillHotkey, bool> Register, Action Unregister)
     {

@@ -5,6 +5,8 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using KeepPassword.App.Services;
+using KeepPassword.App.Views;
+using KeepPassword.Core.Install;
 
 namespace KeepPassword.App;
 
@@ -37,5 +39,14 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private async void OnAboutMenu(object? sender, EventArgs e)
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: Window window })
+        {
+            await Dialogs.AlertAsync(window, "关于 Keep Password",
+                $"Keep Password {InstallConstants.Version}\n本地密码管理器。");
+        }
     }
 }

@@ -25,7 +25,8 @@ public class SettingsNavigationTests
             CacheDirectory.SetAutofillHotkey(path, original.ToString());
             ShortcutPreferences.Initialize(path);
             Assert.Equal(original, ShortcutPreferences.Get(ShortcutAction.Autofill));
-            Assert.Null(ShortcutPreferences.Get(ShortcutAction.Find));
+            var findDefault = ShortcutPreferences.Definitions.Single(item => item.Action == ShortcutAction.Find).Default;
+            Assert.Equal(original == findDefault ? null : findDefault, ShortcutPreferences.Get(ShortcutAction.Find));
             ShortcutPreferences.Attach(ShortcutAction.Autofill, new TestRegistration(), key =>
             {
                 registered = key == occupied ? null : key;
@@ -46,7 +47,7 @@ public class SettingsNavigationTests
             ShortcutPreferences.Initialize(path);
             Assert.Null(ShortcutPreferences.Get(ShortcutAction.Autofill));
             Assert.Null(ShortcutPreferences.ResetDefaults());
-            Assert.Equal(AutofillHotkey.Default, registered);
+            Assert.Equal(ShortcutPreferences.Definitions.Single(item => item.Action == ShortcutAction.Autofill).Default, registered);
         }
         finally
         {

@@ -193,7 +193,7 @@
               </Grid>
               <Border Classes="settingDivider" />
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
-                <TextBlock Text="关闭窗口时隐藏到托盘" VerticalAlignment="Center" />
+                <TextBlock x:Name="TrayCloseLabel" Text="关闭窗口时隐藏到托盘" VerticalAlignment="Center" />
                 <ToggleSwitch Grid.Column="1" x:Name="TrayCloseSwitch" OffContent="" OnContent="" AutomationProperties.Name="关闭窗口时隐藏到托盘" IsCheckedChanged="OnDesktopOptionChanged" />
               </Grid>
               <TextBlock x:Name="StartupStatus" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
@@ -220,12 +220,12 @@
             <StackPanel>
               <TextBlock Text="浏览器快捷键" Classes="h2" Margin="0,0,0,6" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
-              <StackPanel VerticalAlignment="Center"><TextBlock Text="Google Chrome" /><TextBlock Text="默认 Ctrl+Shift+L" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>
+              <StackPanel VerticalAlignment="Center"><TextBlock Text="Google Chrome" /><TextBlock x:Name="ChromeShortcutHint" Text="默认 Ctrl+Shift+L" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>
               <Button Grid.Column="1" Classes="soft" Content="前往设置 ↗" Click="OnBrowserShortcutHelp" />
             </Grid>
               <Border Classes="settingDivider" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
-              <StackPanel VerticalAlignment="Center"><TextBlock Text="Microsoft Edge" /><TextBlock Text="默认 Ctrl+Shift+L" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>
+              <StackPanel VerticalAlignment="Center"><TextBlock Text="Microsoft Edge" /><TextBlock x:Name="EdgeShortcutHint" Text="默认 Ctrl+Shift+L" Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>
               <Button Grid.Column="1" Classes="soft" Content="前往设置 ↗" Tag="Edge" Click="OnBrowserShortcutHelp" />
             </Grid>
             </StackPanel>
