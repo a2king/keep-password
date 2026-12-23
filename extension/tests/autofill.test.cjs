@@ -7,10 +7,18 @@ const vm = require("node:vm");
 const backgroundSource = readFileSync(join(__dirname, "..", "background.js"), "utf8");
 const contentSource = readFileSync(join(__dirname, "..", "content.js"), "utf8");
 const chooserSource = readFileSync(join(__dirname, "..", "chooser.js"), "utf8");
+const popupHtml = readFileSync(join(__dirname, "..", "popup.html"), "utf8");
 
 function event() {
   return { listeners: [], addListener(callback) { this.listeners.push(callback); } };
 }
+
+test("popup keeps a fixed width so Chrome and Edge action popups cannot collapse", () => {
+  assert.match(popupHtml, /html,\s*body\s*\{[^}]*width:\s*392px/);
+  assert.match(popupHtml, /html,\s*body\s*\{[^}]*min-width:\s*392px/);
+  assert.doesNotMatch(popupHtml, /max-width:\s*100vw/);
+  assert.doesNotMatch(popupHtml, /\d+vw/);
+});
 
 test("chooser tries the shared session and asks for a key only when locked", () => {
   const elements = new Map();
