@@ -13,7 +13,9 @@ namespace KeepPassword.App.Views;
 
 public sealed partial class QuickSearchWindow : Window
 {
-    private const string KeyboardHint = "↑ ↓ 选择    Ctrl+U 用户名    Ctrl+P 密码    Ctrl+T 验证码    Ctrl+K 操作";
+    private static string KeyboardHint => OperatingSystem.IsMacOS()
+        ? "↑ ↓ 选择    ⌘U 用户名    ⌘P 密码    ⌘T 验证码    ⌘K 操作"
+        : "↑ ↓ 选择    Ctrl+U 用户名    Ctrl+P 密码    Ctrl+T 验证码    Ctrl+K 操作";
     private const double ResultRowHeight = 58;
 
     internal static double ResultHeightLimit(double workingHeight) =>
@@ -33,7 +35,18 @@ public sealed partial class QuickSearchWindow : Window
     private bool _searchPending;
     private string? _displayedQuery;
 
-    public QuickSearchWindow() => InitializeComponent();
+    public QuickSearchWindow()
+    {
+        InitializeComponent();
+        if (OperatingSystem.IsMacOS())
+        {
+            ToolTip.SetTip(RecentButton, "最近使用 (⌘R)");
+        }
+        else
+        {
+            ToolTip.SetTip(RecentButton, "最近使用 (Ctrl+R)");
+        }
+    }
 
     public QuickSearchWindow(VaultSession session) : this(QuickSearchIndex.Capture(session.Entries, includeNotes: true),
         (_, read) => Task.FromResult(session.IsUnlocked ? read(session) : throw new InvalidOperationException("保险库已锁定。")))
@@ -325,7 +338,7 @@ public sealed partial class QuickSearchWindow : Window
             if (AuthorizationPanel.IsVisible) CancelAuthorization();
             else Close();
         }
-        else if (!_busy && !AuthorizationPanel.IsVisible && e.KeyModifiers == KeyModifiers.Control
+        else if (!_busy && !AuthorizationPanel.IsVisible && e.KeyModifiers == ShortcutPreferences.CommandModifier
                  && e.Key is Key.U or Key.P or Key.T or Key.K or Key.R)
         {
             e.Handled = true;

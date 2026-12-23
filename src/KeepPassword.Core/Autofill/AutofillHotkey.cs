@@ -59,9 +59,9 @@ public sealed record AutofillHotkey(HotkeyModifiers Modifiers, string Key)
             var modifier = raw.ToLowerInvariant() switch
             {
                 "ctrl" or "control" => HotkeyModifiers.Ctrl,
-                "alt" => HotkeyModifiers.Alt,
+                "alt" or "option" => HotkeyModifiers.Alt,
                 "shift" => HotkeyModifiers.Shift,
-                "win" or "windows" or "meta" => HotkeyModifiers.Win,
+                "win" or "windows" or "meta" or "cmd" or "command" => HotkeyModifiers.Win,
                 _ => HotkeyModifiers.None
             };
             if (modifier != HotkeyModifiers.None)
@@ -101,19 +101,57 @@ public sealed record AutofillHotkey(HotkeyModifiers Modifiers, string Key)
             return "只支持字母、数字、F1–F12 或空格作为按键。";
         }
 
+        var command = OperatingSystem.IsMacOS() && Modifiers.HasFlag(HotkeyModifiers.Win);
         var hasCtrlOrAlt = (Modifiers & (HotkeyModifiers.Ctrl | HotkeyModifiers.Alt)) != 0;
         var isFunctionKey = Key.StartsWith('F') && Key.Length > 1;
-        if (!hasCtrlOrAlt && !(isFunctionKey && Modifiers != HotkeyModifiers.None))
+        if (!hasCtrlOrAlt && !command && !(isFunctionKey && Modifiers != HotkeyModifiers.None))
         {
-            return "需要包含 Ctrl 或 Alt，避免和普通输入冲突。";
+            return OperatingSystem.IsMacOS()
+                ? "需要包含 Command、Control 或 Option，避免和普通输入冲突。"
+                : "需要包含 Ctrl 或 Alt，避免和普通输入冲突。";
         }
 
         if (Modifiers == HotkeyModifiers.Alt && !isFunctionKey)
         {
-            return "单独的 Alt+按键常被程序菜单占用，请再加 Ctrl 或 Shift。";
+            return OperatingSystem.IsMacOS()
+                ? "单独的 Option+按键常被程序菜单占用，请再加 Command 或 Shift。"
+                : "单独的 Alt+按键常被程序菜单占用，请再加 Ctrl 或 Shift。";
         }
 
         return null;
+    }
+
+    /// <summary>界面展示用。存储和解析仍使用 Ctrl / Alt / Win。</summary>
+    public string ToDisplayString()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return ToString();
+        }
+
+        var parts = new List<string>(5);
+        if (Modifiers.HasFlag(HotkeyModifiers.Ctrl))
+        {
+            parts.Add("⌃");
+        }
+
+        if (Modifiers.HasFlag(HotkeyModifiers.Alt))
+        {
+            parts.Add("⌥");
+        }
+
+        if (Modifiers.HasFlag(HotkeyModifiers.Shift))
+        {
+            parts.Add("⇧");
+        }
+
+        if (Modifiers.HasFlag(HotkeyModifiers.Win))
+        {
+            parts.Add("⌘");
+        }
+
+        parts.Add(Key == "Space" ? "空格" : Key);
+        return string.Join("", parts);
     }
 
     public uint VirtualKey => Key switch

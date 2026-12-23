@@ -151,7 +151,7 @@ public sealed class AppHost : IDisposable
     private void InstallShortcuts()
     {
         if (OperatingSystem.IsMacOS() && _detector.IsSupported)
-            Platform.Mac.MacOsPasswordFieldDetector.EnsureAccessibility(prompt: true);
+            Platform.Mac.MacOsPasswordFieldDetector.EnsureAccessibility(prompt: false);
 
         foreach (var item in ShortcutPreferences.Definitions)
         {
@@ -360,9 +360,10 @@ public sealed class AppHost : IDisposable
             {
                 if (_main is not null)
                 {
+                    var gesture = ShortcutPreferences.Describe(ShortcutPreferences.Get(ShortcutAction.Autofill));
                     var tip = OperatingSystem.IsMacOS()
-                        ? $"请先点击目标程序的密码框，再按 {ShortcutPreferences.Get(ShortcutAction.Autofill)}。若仍无法识别，请确认已开启辅助功能权限；自绘控件可从保险库复制密码。浏览器网页请使用浏览器扩展。"
-                        : $"请先点击目标程序的密码框，再按 {ShortcutPreferences.Get(ShortcutAction.Autofill)}。浏览器里的网页请使用浏览器扩展；自绘或未开放辅助功能的输入框无法识别，可以从保险库复制密码。";
+                        ? $"请先点击目标程序的密码框，再按 {gesture}。若仍无法识别，请确认已开启辅助功能权限；自绘控件可从保险库复制密码。浏览器网页请使用浏览器扩展。"
+                        : $"请先点击目标程序的密码框，再按 {gesture}。浏览器里的网页请使用浏览器扩展；自绘或未开放辅助功能的输入框无法识别，可以从保险库复制密码。";
                     await Dialogs.AlertAsync(_main, "没有识别到密码框", tip);
                 }
 
@@ -483,7 +484,7 @@ public sealed class AppHost : IDisposable
         {
             lifetime.Activated += (_, args) =>
             {
-                if (args.Kind == ActivationKind.Reopen)
+                if (args.Kind == ActivationKind.Reopen || _main is { IsVisible: false })
                 {
                     Dispatcher.UIThread.Post(ShowFromTray);
                 }
@@ -556,7 +557,10 @@ public sealed class AppHost : IDisposable
             menu.Items.Add(new NativeMenuItemSeparator());
             menu.Items.Add(exit);
 
-            using var iconStream = AssetLoader.Open(new Uri("avares://KeepPassword/Assets/app.ico"));
+            var iconUri = OperatingSystem.IsMacOS()
+                ? "avares://KeepPassword/Assets/tray.png"
+                : "avares://KeepPassword/Assets/app.ico";
+            using var iconStream = AssetLoader.Open(new Uri(iconUri));
             var tray = new TrayIcon
             {
                 Icon = new WindowIcon(iconStream),
@@ -582,6 +586,10 @@ public sealed class AppHost : IDisposable
         }
 
         _main.BringToFront();
+        if (OperatingSystem.IsMacOS())
+        {
+            Platform.Mac.MacOsAppActivation.Activate();
+        }
     }
 
     private void Shutdown()

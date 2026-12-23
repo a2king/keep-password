@@ -110,7 +110,9 @@ public static class AppUpdateService
                 if (result.UpdateAvailable && result.Latest is not null)
                 {
                     Phase = AppUpdatePhase.Available;
-                    StatusMessage = $"发现新版本 v{result.Latest.Version}（当前 v{CurrentVersion}）。";
+                    StatusMessage = OperatingSystem.IsMacOS()
+                        ? $"发现新版本 v{result.Latest.Version}（当前 v{CurrentVersion}）。请到 GitHub 下载 Mac 安装包：{UpdatePaths.ReleasesPageUrl}"
+                        : $"发现新版本 v{result.Latest.Version}（当前 v{CurrentVersion}）。";
                 }
                 else
                 {
@@ -157,10 +159,12 @@ public static class AppUpdateService
                 return;
             }
 
-            if (InstallRoot is null)
+            if (InstallRoot is null || OperatingSystem.IsMacOS())
             {
                 Phase = AppUpdatePhase.Error;
-                Error = "当前是便携运行，请到 GitHub Releases 手动下载安装包。";
+                Error = OperatingSystem.IsMacOS()
+                    ? "Mac 版请到 GitHub Releases 下载新的安装包。"
+                    : "当前是便携运行，请到 GitHub Releases 手动下载安装包。";
                 StatusMessage = Error;
                 RaiseChanged();
                 return;

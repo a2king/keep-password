@@ -82,12 +82,15 @@ SIGN_ARGS=(--force --timestamp=none -s "$IDENTITY")
 if [[ "$IDENTITY" != "-" ]]; then
   SIGN_ARGS=(--force --timestamp --options runtime --entitlements "$ROOT/scripts/macos-entitlements.plist" -s "$IDENTITY")
 fi
-# 先签每个原生库和两个可执行文件，再签整个 .app。
-find "$MACOS" -type f \( -name "*.dylib" -o -name "KeepPassword" -o -name "KeepPassword.NativeHost" -o -name "createdump" \) -print0 |
+# 先签 Contents/MacOS 里除主程序外的全部文件，再签主程序和整个 .app。
+# macOS 26 起，对包内主程序执行 codesign 会按 app bundle 检查子组件；
+# 自包含发布放在同一目录的 .dll、.json 以及 Assets/app.ico 都必须先签名。
+find "$MACOS" -type f ! -name "KeepPassword" -print0 |
   while IFS= read -r -d '' file; do codesign "${SIGN_ARGS[@]}" "$file"; done
+codesign "${SIGN_ARGS[@]}" "$MACOS/KeepPassword"
 codesign "${SIGN_ARGS[@]}" "$APP"
 codesign --verify --deep --strict "$APP"
-echo "签名校验通过（$IDENTITY）"
+echo "签名校验通过（${IDENTITY}）"
 
 ZIP="$OUT/KeepPassword-${VERSION}-${RID}.zip"
 (cd "$OUT" && ditto -c -k --keepParent "Keep Password.app" "$(basename "$ZIP")")

@@ -537,7 +537,7 @@ public partial class SettingsView : UserControl
         var error = StartupPreferences.SetLaunchAtStartup(enabled);
         StartMinimizedSwitch.IsEnabled = enabled;
         StartupStatus.Text = error ?? (enabled
-            ? "已开启开机启动" + (StartupPreferences.StartMinimized ? "（最小化到托盘）。" : "。")
+            ? "已开启开机启动" + (StartupPreferences.StartMinimized ? (OperatingSystem.IsMacOS() ? "（启动后隐藏到菜单栏）。" : "（最小化到托盘）。") : "。")
             : "已关闭开机启动。");
     }
 
@@ -551,7 +551,7 @@ public partial class SettingsView : UserControl
         var enabled = StartMinimizedSwitch.IsChecked == true;
         var error = StartupPreferences.SetStartMinimized(enabled);
         StartupStatus.Text = error ?? (enabled
-            ? "开机时将最小化到托盘。"
+            ? (OperatingSystem.IsMacOS() ? "开机时将隐藏到菜单栏。" : "开机时将最小化到托盘。")
             : "开机时将显示主窗口。");
     }
 

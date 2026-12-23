@@ -537,7 +537,7 @@ public partial class DetailPanelView : UserControl
 
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control)) { RequestSave(); e.Handled = true; }
+        if (e.Key == Key.S && e.KeyModifiers.HasFlag(ShortcutPreferences.CommandModifier)) { RequestSave(); e.Handled = true; }
         else if (e.Key == Key.Escape)
         {
             var row = AllRows().FirstOrDefault(item => item.IsEditing && item.IsKeyboardFocusWithin);

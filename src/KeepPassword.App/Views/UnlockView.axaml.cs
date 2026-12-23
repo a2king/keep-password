@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -21,6 +22,12 @@ public partial class UnlockView : UserControl
     public UnlockView()
     {
         InitializeComponent();
+        if (OperatingSystem.IsMacOS())
+        {
+            // 红绿灯占左侧约 70px，品牌名放到按钮右侧，避免叠在一起。
+            BrandText.Margin = new Thickness(78, 8, 8, 0);
+        }
+
         DetachedFromVisualTree += (_, _) => CancelAnimation();
     }
 

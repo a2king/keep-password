@@ -36,8 +36,8 @@ public partial class SettingsView
     {
         _categories =
         [
-            new("常规", "Theme", GeneralSettings, "外观 主题 浅色 深色 动画 开机 启动 最小化 托盘 general theme"),
-            new("快捷键", "Generator", ShortcutSettings, "热键 搜索 自动填充 主窗口 生成器 验证码 新建 保存 Ctrl Alt Space shortcut hotkey"),
+            new("常规", "Theme", GeneralSettings, "外观 主题 浅色 深色 动画 开机 启动 最小化 托盘 菜单栏 general theme"),
+            new("快捷键", "Generator", ShortcutSettings, "热键 搜索 自动填充 主窗口 生成器 验证码 新建 保存 Ctrl Alt Cmd Command Space shortcut hotkey"),
             new("安全与隐私", "Lock", SecuritySettings, "短密钥 主密码 加密密钥 自动锁定 锁屏 休眠 剪贴板 锁定时搜索 快捷搜索 复制成功后 security"),
             new("浏览器扩展", "Search", BrowserSettings, "插件 自动填充 Chrome Edge 商店 安装 browser"),
             new("空间与标签", "Tag", LabelSettings, "分类 改名 合并 标签 空间 label tags"),
@@ -60,8 +60,16 @@ public partial class SettingsView
         ClipboardWait.ItemsSource = ClipboardOptions.Select(seconds => $"{seconds} 秒").ToArray();
         AutomationProperties.SetName(AutoLockWait, "空闲后自动锁定");
         AutomationProperties.SetName(ClipboardWait, "自动清空敏感剪贴板内容");
-        IdleLockRow.IsVisible = WorkstationLockRow.IsVisible = SuspendLockRow.IsVisible = OperatingSystem.IsWindows();
+        IdleLockRow.IsVisible = WorkstationLockRow.IsVisible = SuspendLockRow.IsVisible =
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
         TrayCloseSwitch.IsEnabled = !OperatingSystem.IsLinux();
+        if (OperatingSystem.IsMacOS())
+        {
+            TrayCloseLabel.Text = "关闭窗口时隐藏到菜单栏";
+            AutomationProperties.SetName(TrayCloseSwitch, "关闭窗口时隐藏到菜单栏");
+            ChromeShortcutHint.Text = "默认 ⌘⇧L";
+            EdgeShortcutHint.Text = "默认 ⌘⇧L";
+        }
         RebuildCategoryList();
     }
 
@@ -233,7 +241,7 @@ public partial class SettingsView
     }
 
     private static string ShortcutPreferenceText(ShortcutAction action) =>
-        ShortcutPreferences.Get(action)?.ToString() ?? "未设置";
+        ShortcutPreferences.Describe(ShortcutPreferences.Get(action));
 
     private async void OnResetAllShortcuts(object? sender, RoutedEventArgs e)
     {

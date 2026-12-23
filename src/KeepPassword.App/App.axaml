@@ -1,7 +1,13 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="using:KeepPassword.App.Views"
-             x:Class="KeepPassword.App.App">
+             x:Class="KeepPassword.App.App"
+             Name="Keep Password">
+  <NativeMenu.Menu>
+    <NativeMenu>
+      <NativeMenuItem Header="关于 Keep Password" Click="OnAboutMenu" />
+    </NativeMenu>
+  </NativeMenu.Menu>
   <Application.Resources>
     <ResourceDictionary>
       <!-- 空间 / 标签芯片的 8 色配色（亮/暗两套）。 -->

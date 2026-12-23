@@ -45,6 +45,17 @@ public partial class MainWindow : Window
 
     public bool AllowClose { get; set; }
 
+    private void ApplyMacChrome()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return;
+        }
+
+        MacWindowTitle.IsVisible = true;
+        VaultSidebar.Margin = new Thickness(0, 44, 0, 12);
+    }
+
     public event EventHandler? LockRequested;
 
     public event Action<VaultSession>? Unlocked;
@@ -54,6 +65,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ApplyMacChrome();
         Activated += (_, _) => View?.RefreshRecentOrder();
         SettingsRoot.BackupCoordinator = _objectBackup;
         _objectBackup.Changed += SettingsRoot.RefreshObjectBackup;
@@ -1441,6 +1453,27 @@ public partial class MainWindow : Window
     }
 
     private void OnLock(object? sender, RoutedEventArgs e) => LockRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnNewItemMenu(object? sender, EventArgs e)
+    {
+        if (!VaultRoot.IsVisible) return;
+        ShowPage(ItemsPage);
+        NewItemButton.Flyout?.ShowAt(NewItemButton);
+    }
+
+    private void OnSaveMenu(object? sender, EventArgs e) => OnSave(this, new RoutedEventArgs());
+
+    private void OnLockMenu(object? sender, EventArgs e) => LockRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnFindMenu(object? sender, EventArgs e)
+    {
+        if (!VaultRoot.IsVisible) return;
+        ShowPage(ItemsPage);
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+    }
+
+    private void OnShowMenu(object? sender, EventArgs e) => BringToFront();
 
     private void OnTitleBarPressed(object? sender, PointerPressedEventArgs e)
     {

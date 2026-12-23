@@ -45,7 +45,7 @@
                     Foreground="{DynamicResource Kp.TextMuted}" />
           <Button x:Name="RecentButton" Content="最近使用" Classes="ghost" IsVisible="False"
                   HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0"
-                  ToolTip.Tip="最近使用 (Ctrl+R)" Click="OnRecent" />
+                  ToolTip.Tip="最近使用" Click="OnRecent" />
           <Button x:Name="UnlockSearchButton" Content="解锁" Classes="soft"
                   IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center"
                   Margin="0,0,16,0" Click="OnUnlockSearch" />

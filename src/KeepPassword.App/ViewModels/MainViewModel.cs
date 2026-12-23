@@ -174,7 +174,8 @@ public sealed class MainViewModel : ViewModelBase
             const string browser = "网页自动填充请使用浏览器扩展。";
             if (!PlatformAutofillSupported) return browser;
 
-            var gesture = Services.ShortcutPreferences.Get(Services.ShortcutAction.Autofill);
+            var gesture = Services.ShortcutPreferences.Describe(Services.ShortcutPreferences.Get(Services.ShortcutAction.Autofill));
+            if (gesture == "未设置") gesture = null;
             if (OperatingSystem.IsMacOS())
             {
                 var shortcut = gesture is null ? "" : $"也可按 {gesture}。";
