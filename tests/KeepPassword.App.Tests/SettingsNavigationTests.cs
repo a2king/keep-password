@@ -73,7 +73,10 @@ public class SettingsNavigationTests
             Assert.Equal(8, categories.ItemCount);
             Assert.True(settings.FindControl<StackPanel>("GeneralSettings")!.IsVisible);
             window.UpdateLayout();
-            AssertChoiceSize("ThemeChoice");
+            var themes = settings.FindControl<ListBox>("ThemeChoice")!;
+            Assert.Equal(3, themes.ItemCount);
+            Assert.NotNull(themes.SelectedItem);
+            Assert.True(themes.Bounds.Height >= 60);
             AssertChoiceSize("MotionChoice");
             search.Text = "备份";
             Assert.Equal(1, categories.ItemCount);

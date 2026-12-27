@@ -1,0 +1,48 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="KeepPassword.App.Views.ShareWindow" Title="分享内容" Width="820" Height="580"
+        MinWidth="680" MinHeight="440" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Kp.Workspace}">
+  <Window.Styles>
+    <Style Selector="Button.secondary">
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="Background" Value="{DynamicResource Kp.SurfaceMuted}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource Kp.Text}" />
+    </Style>
+  </Window.Styles>
+  <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="14">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <StackPanel Spacing="4">
+        <TextBlock Text="分享内容" FontSize="21" FontWeight="SemiBold" />
+        <TextBlock x:Name="Caption" Classes="muted" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+      <ComboBox Grid.Column="1" x:Name="Preset" Width="136" CornerRadius="18" VerticalAlignment="Center" />
+      <ComboBox Grid.Column="2" x:Name="FormatBox" Width="140" CornerRadius="18" VerticalAlignment="Center" />
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="248,*" ColumnSpacing="14">
+      <Border Background="{DynamicResource Kp.Surface}" CornerRadius="22" Padding="16,12,8,12">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel x:Name="Options" Margin="0,0,10,4" />
+        </ScrollViewer>
+      </Border>
+      <Border Grid.Column="1" Background="{DynamicResource Kp.Surface}" CornerRadius="22" Padding="16">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="复制预览" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" x:Name="Edit" Classes="secondary" Content="临时编辑" />
+          </Grid>
+          <TextBox Grid.Row="1" x:Name="Preview" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                   ScrollViewer.VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                   CornerRadius="14" Padding="12" IsUndoEnabled="False" Watermark="请勾选要分享的内容" />
+          <TextBlock Grid.Row="2" x:Name="Notice" TextWrapping="Wrap" Classes="muted" FontSize="12"/>
+        </Grid>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <TextBlock x:Name="Hint" Classes="muted" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"/>
+      <Button Grid.Column="1" Classes="secondary" x:Name="Cancel" Content="取消" />
+      <Button Grid.Column="2" Classes="accent" x:Name="CopyShare" Content="复制内容" />
+    </Grid>
+  </Grid>
+</Window>

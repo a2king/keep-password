@@ -82,6 +82,7 @@ public static class AutofillProtocol
             ShortKey = dto.ShortKey,
             Username = dto.Username,
             Password = dto.Password,
+            IconPng = dto.IconPng,
             Space = dto.Space
         };
         return true;
@@ -98,6 +99,7 @@ public static class AutofillProtocol
         || string.Equals(type, "copy-username", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "copy-password", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "copy-otp", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "browser-icon", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-save", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-search", StringComparison.OrdinalIgnoreCase)
         || string.Equals(type, "browser-spaces", StringComparison.OrdinalIgnoreCase)
@@ -125,6 +127,8 @@ public static class AutofillProtocol
         public string? Username { get; set; }
 
         public string? Password { get; set; }
+
+        public string? IconPng { get; set; }
 
         public string? Space { get; set; }
     }

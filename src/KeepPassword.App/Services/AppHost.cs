@@ -431,7 +431,7 @@ public sealed class AppHost : IDisposable
         AutofillIndexStore.Write(session.VaultPath, session.Entries);
         _cloudSync.Attach(session);
         _main?.ShowVault(session);
-        _autoLock.Start();
+        _autoLock.Start(_main);
     }
 
     public void Dispose()
@@ -686,16 +686,36 @@ public sealed class AppHost : IDisposable
                 ? new AutofillResponse { Type = "spaces", Spaces = current.Spaces }
                 : AutofillResponse.Locked());
 
-        if (request.Operation is "browser-save" or "browser-update")
+        if (request.Operation is "browser-save" or "browser-update" or "browser-icon")
         {
             if (_session is not { IsUnlocked: true } active)
                 return AutofillProtocol.Serialize(AutofillResponse.Locked());
             if (_main?.View is { IsDirty: true } or { IsNewItem: true })
                 return AutofillProtocol.Serialize(AutofillResponse.Error("请先保存或取消桌面端正在编辑的条目。"));
-            var saved = BrowserLoginEditor.Save(active, request);
+            AutofillResponse saved;
+            if (request.Operation == "browser-icon")
+            {
+                if (request.IconPng is not { Length: > 0 and <= 65536 } encoded)
+                    return AutofillProtocol.Serialize(AutofillResponse.Error("网站图标为空或过大。"));
+                try
+                {
+                    var normalized = LogoCatalog.Normalize(Convert.FromBase64String(encoded), browser: true);
+                    saved = BrowserLoginEditor.SaveIcon(active, request, normalized);
+                }
+                catch (Exception ex) when (ex is FormatException or InvalidDataException or ArgumentException or InvalidOperationException)
+                {
+                    return AutofillProtocol.Serialize(AutofillResponse.Error("无法读取网站图标。"));
+                }
+            }
+            else saved = BrowserLoginEditor.Save(active, request);
             if (saved.Type == "saved")
             {
-                _main?.View?.Reload();
+                if (request.Operation == "browser-icon" && _main?.View is { } view)
+                {
+                    view.Refresh();
+                    if (view.HasDetail && view.DetailId == request.EntryId) view.Load(view.DetailId);
+                }
+                else _main?.View?.Reload();
                 _cloudSync.NotifyLocalChanged();
             }
 

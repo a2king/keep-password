@@ -28,11 +28,11 @@
       <Setter Property="Padding" Value="7,3" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="16" />
     </Style>
   </Window.Styles>
-  <Border Background="{DynamicResource Kp.Surface}" BorderBrush="{DynamicResource Kp.BorderSubtle}"
-          BorderThickness="1" CornerRadius="14" ClipToBounds="True">
+  <Border Background="{DynamicResource Kp.Rail}" BorderBrush="{DynamicResource GlassDrawerRim}"
+          BorderThickness="1" CornerRadius="29" ClipToBounds="True">
     <Grid>
       <StackPanel x:Name="SearchContent">
         <Grid>
@@ -52,8 +52,8 @@
         </Grid>
         <StackPanel x:Name="SearchResults" IsVisible="False">
           <Border Height="1" Background="{DynamicResource Kp.BorderSubtle}" />
-          <ListBox x:Name="ResultsList" Classes="quick-results" Margin="8,6,4,6" MaxHeight="348" ScrollViewer.AllowAutoHide="False"
-                   IsVisible="False" Background="Transparent" BorderThickness="0"
+          <ListBox x:Name="ResultsList" Classes="quick-results" Margin="10,6" Background="{DynamicResource Kp.Surface}" CornerRadius="18" MaxHeight="348" ScrollViewer.AllowAutoHide="False"
+                   IsVisible="False" BorderThickness="0"
                    ItemContainerTheme="{StaticResource CardItemTheme}"
                    AutomationProperties.Name="搜索结果"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">

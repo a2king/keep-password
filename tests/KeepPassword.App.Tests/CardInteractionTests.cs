@@ -100,7 +100,7 @@ public class CardInteractionTests
         Assert.Same(originalRoot, fixture.Root);
         Assert.Equal(originalContentPosition, fixture.Content.TranslatePoint(default, fixture.Root));
         Assert.NotEqual(lightBackground, BrushColor(fixture.Surface.Background));
-        Assert.Equal(Color.Parse("#29292C"), BrushColor(fixture.Surface.Background));
+        Assert.Equal(Color.Parse("#222E43"), BrushColor(fixture.Surface.Background));
         Assert.NotEqual(lightSpotlight, brush.GradientStops[0].Color);
         Assert.True(fixture.Card.TryFindResource("CardSpotlightColor", fixture.Card.ActualThemeVariant, out var darkSpotlight));
         Assert.Equal(Assert.IsType<Color>(darkSpotlight), brush.GradientStops[0].Color);

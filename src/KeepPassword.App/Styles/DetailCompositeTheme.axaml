@@ -17,7 +17,7 @@
           <SolidColorBrush x:Key="Detail.SaveDisabledText" Color="#8A93A5" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="Detail.SaveBackground" Color="#1B1E26" />
+          <SolidColorBrush x:Key="Detail.SaveBackground" Color="#152239" />
           <SolidColorBrush x:Key="Detail.SaveBorder" Color="#2F3441" />
           <SolidColorBrush x:Key="Detail.SaveDisabledBackground" Color="#262A34" />
           <SolidColorBrush x:Key="Detail.SaveDisabledBorder" Color="#323744" />
@@ -31,13 +31,21 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Border Background="{DynamicResource Detail.Background}" BorderBrush="{DynamicResource Detail.Divider}"
-                  BorderThickness="0,0,0,1" Padding="20,10,16,8">
-            <Grid ColumnDefinitions="52,12,*,32,32" RowDefinitions="38,24,18">
-              <Border Grid.RowSpan="2" Background="{DynamicResource Detail.AccentSoft}" Width="52" Height="52"
-                      CornerRadius="14" VerticalAlignment="Center">
-                <Path Data="{TemplateBinding KindIcon}" Width="25" Height="25" Stretch="Uniform"
-                      Stroke="{DynamicResource Detail.AccentText}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent" />
+                  BorderThickness="0,0,0,1" CornerRadius="17,17,0,0" Padding="20,10,16,8">
+            <Grid ColumnDefinitions="52,12,*,32,32,32" RowDefinitions="38,24,18">
+              <Button x:Name="PART_LogoButton" Grid.RowSpan="2" Classes="detail-title" CornerRadius="16"
+                      Width="52" Height="52" Padding="0" VerticalAlignment="Center" ToolTip.Tip="更换图标"
+                      AutomationProperties.Name="更换条目图标">
+              <Border Classes="kind-tile" Width="52" Height="52"
+                      Classes.logo="{Binding Logo, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static ObjectConverters.IsNotNull}}"
+                      CornerRadius="16" VerticalAlignment="Center">
+                <Panel>
+                  <Image x:Name="PART_Logo" Source="{TemplateBinding Logo}" Width="30" Height="30" Stretch="Uniform" />
+                  <TextBlock x:Name="PART_Badge" Text="{TemplateBinding Badge}" FontSize="15" FontWeight="Bold"
+                             Foreground="{DynamicResource Kp.BadgeFg}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Panel>
               </Border>
+              </Button>
               <Grid Grid.Column="2">
                 <Button x:Name="PART_TitleButton" Classes="detail-title" HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Left" ToolTip.Tip="编辑名称">
@@ -48,10 +56,13 @@
                          FontSize="20" FontWeight="SemiBold" Padding="4,2" MinHeight="36" Height="36"
                          Watermark="条目名称" VerticalContentAlignment="Center" />
               </Grid>
-              <Button x:Name="PART_Favorite" Grid.Column="3" Classes="detail-icon" ToolTip.Tip="切换收藏">
+              <Button x:Name="PART_Share" Grid.Column="3" Classes="detail-icon" ToolTip.Tip="分享内容">
+                <Path Data="M8,10 V1 M4.5,4.5 L8,1 L11.5,4.5 M4,7 H2 V15 H14 V7 H12" Width="16" Height="16" Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" />
+              </Button>
+              <Button x:Name="PART_Favorite" Grid.Column="4" Classes="detail-icon" ToolTip.Tip="切换收藏">
                 <Path Data="{DynamicResource Detail.Icon.Star}" Width="16" Height="16" Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent" />
               </Button>
-              <Button x:Name="PART_CloseButton" Grid.Column="4" Classes="detail-icon" ToolTip.Tip="关闭详情 (Esc)">
+              <Button x:Name="PART_CloseButton" Grid.Column="5" Classes="detail-icon" ToolTip.Tip="关闭详情 (Esc)">
                 <Path Data="{DynamicResource Detail.Icon.Close}" Width="16" Height="16" Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ContentPresenter}}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent" />
               </Button>
               <Grid Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" ColumnDefinitions="Auto,8,*" Margin="4,0,0,0">
@@ -222,11 +233,16 @@
   <!-- 紧凑快捷操作：图标与文字同一行，高 34（原来上下排列高 62）。 -->
   <Style Selector="Button.detail-quick-action">
     <Setter Property="Padding" Value="8,6" /><Setter Property="MinHeight" Value="34" />
-    <Setter Property="CornerRadius" Value="10" /><Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="17" /><Setter Property="BorderThickness" Value="1" />
     <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="BorderBrush" Value="{DynamicResource Detail.Border}" />
     <Setter Property="Background" Value="{DynamicResource Detail.GroupBackground}" />
     <Setter Property="Foreground" Value="{DynamicResource Detail.AccentText}" />
+  </Style>
+  <Style Selector="Button.detail-quick-action.copy-password">
+    <Setter Property="Background" Value="{DynamicResource Kp.Action}" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Kp.Liquid.Edge}" />
   </Style>
   <Style Selector="Button.detail-icon:focus-visible /template/ ContentPresenter, Button.detail-action:focus-visible /template/ ContentPresenter, Button.detail-quick-action:focus-visible /template/ ContentPresenter">
     <Setter Property="BorderBrush" Value="{DynamicResource Detail.Focus}" />

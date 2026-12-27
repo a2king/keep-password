@@ -37,7 +37,7 @@
       <StreamGeometry x:Key="Detail.Icon.Chevron">M4 6 L8 10 L12 6</StreamGeometry>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="Detail.Background" Color="#F4F5F8" />
+          <SolidColorBrush x:Key="Detail.Background" Color="#ECF3FF" />
           <SolidColorBrush x:Key="Detail.GroupBackground" Color="#FFFFFF" />
           <SolidColorBrush x:Key="Detail.Border" Color="#ECEEF3" />
           <SolidColorBrush x:Key="Detail.Divider" Color="#ECEEF3" />
@@ -64,7 +64,7 @@
           <Color x:Key="Detail.ShadowColor">#180D1738</Color>
           <BoxShadows x:Key="Detail.PopupShadow">0 8 24 0 #180D1738</BoxShadows>
           <!-- 对外资源名与内部 Detail.* 一致；现有页面仅使用 Kp.*，不会改变其配色。 -->
-          <SolidColorBrush x:Key="DetailBg" Color="#F4F5F8" /><SolidColorBrush x:Key="GroupBg" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="DetailBg" Color="#ECF3FF" /><SolidColorBrush x:Key="GroupBg" Color="#FFFFFF" />
           <SolidColorBrush x:Key="GroupBorder" Color="#ECEEF3" /><SolidColorBrush x:Key="Divider" Color="#ECEEF3" />
           <SolidColorBrush x:Key="TextPrimary" Color="#242A3A" /><SolidColorBrush x:Key="TextSecondary" Color="#616A7C" />
           <SolidColorBrush x:Key="IconMuted" Color="#717B90" /><SolidColorBrush x:Key="RowHover" Color="#F1F4FA" />
@@ -72,10 +72,10 @@
           <SolidColorBrush x:Key="Success" Color="#197A55" /><SolidColorBrush x:Key="Warning" Color="#956300" /><SolidColorBrush x:Key="Danger" Color="#BD3548" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="Detail.Background" Color="#121419" />
-          <SolidColorBrush x:Key="Detail.GroupBackground" Color="#1B1E26" />
-          <SolidColorBrush x:Key="Detail.Border" Color="#272B36" />
-          <SolidColorBrush x:Key="Detail.Divider" Color="#272B36" />
+          <SolidColorBrush x:Key="Detail.Background" Color="#1B2B43" />
+          <SolidColorBrush x:Key="Detail.GroupBackground" Color="#152239" />
+          <SolidColorBrush x:Key="Detail.Border" Color="#30425C" />
+          <SolidColorBrush x:Key="Detail.Divider" Color="#30425C" />
           <SolidColorBrush x:Key="Detail.Text" Color="#F2F4FA" />
           <SolidColorBrush x:Key="Detail.TextMuted" Color="#B2B9CA" />
           <SolidColorBrush x:Key="Detail.Placeholder" Color="#A0A9BD" />
@@ -96,8 +96,8 @@
           <SolidColorBrush x:Key="Detail.OnAccent" Color="#171D2F" />
           <Color x:Key="Detail.ShadowColor">#55000000</Color>
           <BoxShadows x:Key="Detail.PopupShadow">0 8 24 0 #55000000</BoxShadows>
-          <SolidColorBrush x:Key="DetailBg" Color="#121419" /><SolidColorBrush x:Key="GroupBg" Color="#1B1E26" />
-          <SolidColorBrush x:Key="GroupBorder" Color="#272B36" /><SolidColorBrush x:Key="Divider" Color="#272B36" />
+          <SolidColorBrush x:Key="DetailBg" Color="#1B2B43" /><SolidColorBrush x:Key="GroupBg" Color="#152239" />
+          <SolidColorBrush x:Key="GroupBorder" Color="#30425C" /><SolidColorBrush x:Key="Divider" Color="#30425C" />
           <SolidColorBrush x:Key="TextPrimary" Color="#F2F4FA" /><SolidColorBrush x:Key="TextSecondary" Color="#B2B9CA" />
           <SolidColorBrush x:Key="IconMuted" Color="#AAB4CA" /><SolidColorBrush x:Key="RowHover" Color="#232733" />
           <SolidColorBrush x:Key="Accent" Color="#5B9BFF" /><SolidColorBrush x:Key="AccentSoft" Color="#333E5C" />

@@ -1,4 +1,5 @@
 using KeepPassword.Core.Security;
+using KeepPassword.App.Controls;
 
 namespace KeepPassword.App.Views;
 
@@ -39,7 +40,32 @@ public sealed class AuditView : FindingsView
         }
 
         AddSummary($"检测到 {findings.Count} 项安全风险", "建议尽快更新以下条目的密码。", danger: true);
-        AddFindings(findings.Select(finding => (finding.Name, finding.Domain, finding.Advice)));
+        AuditKind?[] kinds = [null, AuditKind.Reused, AuditKind.Weak, AuditKind.Empty];
+        string[] titles = ["全部", "重复使用", "弱密码", "空密码"];
+        var filter = new SegmentedControl
+        {
+            ItemsSource = kinds.Select((kind, i) =>
+                $"{titles[i]}  {findings.Count(f => kind is null || f.Kind == kind)}").ToArray(),
+            SelectedIndex = 0
+        };
+        AddBlock(filter);
+        var rows = AddFindings(findings.Select(finding => (finding.Name, finding.Domain, finding.Advice)));
+        var empty = new Avalonia.Controls.TextBlock { Text = "没有此类风险", IsVisible = false };
+        empty.Classes.Add("muted");
+        AddBlock(empty);
+        filter.SelectionChanged += (_, _) =>
+        {
+            if (filter.SelectedIndex < 0) return;
+            var kind = kinds[filter.SelectedIndex];
+            var any = false;
+            for (var i = 0; i < findings.Count; i++)
+            {
+                var visible = kind is null || findings[i].Kind == kind;
+                rows.Children[i].IsVisible = visible;
+                any |= visible;
+            }
+            empty.IsVisible = !any;
+        };
     }
 
     public void Clear() => ClearBody();

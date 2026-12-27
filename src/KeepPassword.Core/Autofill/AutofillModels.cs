@@ -37,6 +37,8 @@ public sealed class AutofillRequest
     public string? Password { get; init; }
 
     public string? Space { get; init; }
+
+    public string? IconPng { get; init; }
 }
 
 public sealed class AutofillCandidate

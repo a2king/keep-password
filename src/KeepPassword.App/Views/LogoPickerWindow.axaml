@@ -1,0 +1,71 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="KeepPassword.App.Views.LogoPickerWindow" Title="更换图标" Width="580" Height="564"
+        MinWidth="500" MinHeight="430" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Kp.Workspace}">
+  <Window.Styles>
+    <Style Selector="Button.secondary">
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="Background" Value="{DynamicResource Kp.SurfaceMuted}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource Kp.Text}" />
+    </Style>
+    <Style Selector="Button.tile">
+      <Setter Property="Width" Value="94" />
+      <Setter Property="Height" Value="76" />
+      <Setter Property="Margin" Value="3" />
+      <Setter Property="Padding" Value="2" />
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.tile.selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Kp.AccentSoft}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Kp.Accent}" />
+    </Style>
+  </Window.Styles>
+  <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="14">
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="13">
+      <Border Background="{DynamicResource Kp.Surface}" CornerRadius="17" Width="56" Height="56">
+        <Panel>
+          <Image x:Name="Preview" Width="34" Height="34" />
+          <TextBlock x:Name="Letters" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Panel>
+      </Border>
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+        <TextBlock Text="条目图标" FontSize="21" FontWeight="SemiBold" />
+        <TextBlock x:Name="Caption" Classes="muted" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+      <Button Grid.Column="2" Classes="secondary" Click="OnReset" Content="恢复自动匹配" />
+    </Grid>
+    <Border Grid.Row="1" CornerRadius="23" Background="{DynamicResource Kp.Surface}" Padding="14">
+      <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBox x:Name="Query" Watermark="搜索品牌、域名或协议" CornerRadius="18" />
+          <ComboBox x:Name="Category" Grid.Column="1" Width="110" CornerRadius="16" />
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="5,1">
+          <TextBlock Text="离线图库" FontWeight="SemiBold" />
+          <TextBlock x:Name="CountLabel" Grid.Column="1" Classes="muted" />
+        </Grid>
+        <ScrollViewer x:Name="Gallery" Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+          <WrapPanel x:Name="Tiles" />
+        </ScrollViewer>
+        <TextBlock Grid.Row="2" x:Name="Empty" Classes="muted" Text="未找到图标，试试其他关键词" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+          <Button Classes="secondary" Click="OnUpload" Content="上传图片" ToolTip.Tip="PNG、JPEG 或 WebP，最大 5 MB" />
+          <TextBox Grid.Column="1" x:Name="Monogram" Watermark="输入 1–2 个字" MaxLength="2" CornerRadius="15" />
+          <ComboBox Grid.Column="2" x:Name="Palette" Width="86" CornerRadius="14" />
+          <Button Grid.Column="3" Classes="secondary" Content="用文字" Click="OnLetters" />
+        </Grid>
+      </Grid>
+    </Border>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="Hint" Text="应用后请在详情中保存修改" TextWrapping="Wrap" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Classes="secondary" Content="取消" Click="OnCancel" />
+      <Button Grid.Column="2" Classes="accent" Content="应用图标" Click="OnApply" />
+    </Grid>
+  </Grid>
+</Window>

@@ -3,14 +3,10 @@ using System.Runtime.Versioning;
 
 namespace KeepPassword.App.Platform.Mac;
 
-/// <summary>读取 Mac 空闲时间，并在锁屏、休眠时通知调用方。</summary>
+/// <summary>在 Mac 锁屏或休眠时通知调用方。</summary>
 [SupportedOSPlatform("macos")]
 internal sealed class MacOsAutoLock : IDisposable
 {
-    private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
-    private const uint CombinedSessionState = 0;
-    private const uint AnyInputEvent = uint.MaxValue;
-
     private readonly Action _onLock;
     private readonly List<nint> _observers = [];
     private bool _disposed;
@@ -26,24 +22,6 @@ internal sealed class MacOsAutoLock : IDisposable
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
-        }
-    }
-
-    public static TimeSpan ReadIdle()
-    {
-        if (!OperatingSystem.IsMacOS())
-        {
-            return TimeSpan.Zero;
-        }
-
-        try
-        {
-            var seconds = CGEventSourceSecondsSinceLastEventType(CombinedSessionState, AnyInputEvent);
-            return seconds < 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(seconds);
-        }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
-        {
-            return TimeSpan.Zero;
         }
     }
 
@@ -154,9 +132,6 @@ internal sealed class MacOsAutoLock : IDisposable
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void LockCallbackProc(nint self, nint selector, nint notification);
-
-    [DllImport(CoreGraphics)]
-    private static extern double CGEventSourceSecondsSinceLastEventType(uint state, uint eventType);
 
     [DllImport("/usr/lib/libobjc.A.dylib")]
     private static extern nint objc_getClass(string name);

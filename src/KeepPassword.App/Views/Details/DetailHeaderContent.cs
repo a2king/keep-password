@@ -53,7 +53,8 @@ public static class DetailHeaderContent
     {
         header.KindLabel = source.KindName;
         header.IsFavorite = source.Favorite;
-        header.KindIcon = Icon(source.Kind);
+        header.Logo = source.DetailLogo;
+        header.Badge = header.Logo is null ? source.KindBadge : "";
         header.Subtitle = Subtitle(source);
     }
 }

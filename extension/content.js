@@ -226,6 +226,24 @@ function closeChooser() {
   sendRuntime({ type: "chooser-close", probe: current.probe });
 }
 
+// RAM can put its MFA heading outside the form and wrap the field in several spans.
+function isMfaSecurityCode(input, label, context) {
+  if (!/安全码|security[\s_-]*code/i.test(label) || (input.maxLength > 1 && input.maxLength < 6)) return false;
+  const mfa = /动态安全码|虚拟\s*MFA|\b(?:MFA|TOTP|authenticator)\b|身份验证器|验证器应用/i;
+  const other = /银行卡|信用卡|卡背|card\s*(?:number|security)|cvv|cvc|短信|手机验证码|图形|图片验证码|captcha|\bsms\b|邮箱验证码|邮件验证码/i;
+  if (other.test(label) || other.test(context)) return false;
+  if (mfa.test(label) || mfa.test(context)) return true;
+  let parent = input.parentElement;
+  for (let i = 0; parent && parent !== document.body && i < 6; i++, parent = parent.parentElement) {
+    const text = parent.textContent || "";
+    if (text.length > 1600) break;
+    if (other.test(text)) return false;
+    if (mfa.test(text)) return true;
+  }
+  return location.hostname === "signin.aliyun.com" && input.id === "securityCode"
+    && /6\s*位数字安全码/.test(input.placeholder);
+}
+
 // Only suggest authenticator codes on the top page. A numeric field alone is ambiguous.
 function otpFields(input) {
   if (!isTopFrame() || !(input instanceof HTMLInputElement) || !input.isConnected || input.disabled || input.readOnly
@@ -244,7 +262,7 @@ function otpFields(input) {
     || authenticator.test(label);
   const markedGroup = group && scope?.querySelector('input[maxlength="1"][autocomplete~="one-time-code" i]');
   const contextual = authenticator.test(context) && (group || input.maxLength === 6 || /code|验证码/i.test(label));
-  if (!marked && !markedGroup && !contextual) return [];
+  if (!marked && !markedGroup && !contextual && !isMfaSecurityCode(input, label, context)) return [];
   if (!group) return [input];
   if (!scope) return [];
   const fields = Array.from(scope.querySelectorAll("input")).filter(field =>

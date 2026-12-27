@@ -243,6 +243,23 @@ test("website frames cannot invoke the popup write command and stale popup targe
   assert.equal(harness.nativeMessages[0].url, current);
 });
 
+test("icon import is limited to the extension popup and the current tab", () => {
+  const h = background();
+  const url = "https://service.example/sign-in";
+  h.chrome.tabs.query = (_query, callback) => callback([{ id: 2, url }]);
+  const popup = { url: "chrome-extension://kp/popup.html" };
+  const msg = { type: "popup-icon", url, iconPng: "iVBORw0KGgoAAA", entryId: "e", accountId: "a" };
+  h.receive(msg, { tab: { id: 2 }, url }, () => {});
+  h.receive({ ...msg, url: url + "/stale" }, popup, () => {});
+  h.receive({ ...msg, iconPng: "not an image" }, popup, () => {});
+  assert.equal(h.nativeMessages.length, 0);
+  h.receive(msg, popup, () => {});
+  assert.equal(h.nativeMessages.length, 1);
+  assert.equal(h.nativeMessages[0].type, "browser-icon");
+  assert.equal(h.nativeMessages[0].iconPng, msg.iconPng);
+  assert.equal(h.nativeMessages[0].url, url);
+});
+
 test("the popup sends an OTP to the captured document and receives status only", async () => {
   const harness = background();
   const url = "https://service.example/verify";
@@ -820,6 +837,53 @@ test("OTP chooser filters candidates, rejects stale pages and fills six separate
   }
 });
 
+test("RAM virtual MFA securityCode prompts for eligible accounts without automatic fill", () => {
+  const h = content();
+  h.requests[0]?.callback({ type: "ready" });
+  const input = h.username;
+  Object.assign(input, { id: "securityCode", placeholder: "请输入 6 位数字安全码", maxLength: -1,
+    parentElement: { textContent: "", parentElement: { textContent: "验证虚拟 MFA 设备 请输入您的虚拟 MFA 动态安全码" } }
+  });
+  h.context.document.querySelectorAll = () => [input];
+  let opened;
+  h.runtime.sendMessage = (message, callback) => {
+    if (message.type === "discover-candidates") return callback({ type: "candidates", candidates: [
+      { id: "e", accountId: "a", hasTotp: true }, { id: "e", accountId: "b" }
+    ] });
+    if (message.type === "chooser-open") opened = message;
+    callback({ type: "ready" });
+  };
+  h.context.scanOtp();
+  assert.equal(opened.mode, "otp");
+  assert.equal(opened.candidates.length, 1);
+  assert.equal(input.value, "");
+  assert.equal(h.context.receiveFill({ probe: opened.probe, code: "012345" }).type, "filled");
+  assert.equal(input.value, "012345");
+});
+
+test("security code needs MFA context or the precise RAM field, never card or SMS fields", () => {
+  const h = content();
+  const input = h.username;
+  Object.assign(input, { id: "securityCode", placeholder: "请输入 6 位数字安全码", maxLength: 6 });
+  assert.equal(h.context.otpFields(input).length, 0);
+  h.location.hostname = "signin.aliyun.com";
+  assert.equal(h.context.otpFields(input).length, 1);
+  input.parentElement = { textContent: "", parentElement: { textContent: "短信安全码" } };
+  assert.equal(h.context.otpFields(input).length, 0);
+  input.parentElement = null;
+  input.getAttribute = name => name === "autocomplete" ? "cc-csc" : null;
+  assert.equal(h.context.otpFields(input).length, 0);
+  input.getAttribute = () => null;
+  h.location.hostname = "example.com";
+  for (const textContent of ["信用卡安全码 MFA", "短信安全码 MFA", "邮箱验证码 MFA", "CVV MFA"]) {
+    input.parentElement = { textContent };
+    assert.equal(h.context.otpFields(input).length, 0);
+  }
+  input.parentElement = { textContent: "虚拟 MFA 设备" };
+  input.maxLength = 3;
+  assert.equal(h.context.otpFields(input).length, 0);
+});
+
 test("OTP recognition excludes SMS, email, captcha and unrelated numeric inputs", () => {
   const h = content();
   const field = h.username;
@@ -864,6 +928,37 @@ test("recent login only affects same-origin ordering and OTP still checks deskto
   assert.equal(h.nativeMessages.at(-1).shortKey, "test-key");
   h.port.onMessage.listeners[0]({ type: "otp", code: "123456", requestId: h.nativeMessages.at(-1).requestId });
   assert.equal(h.sent.at(-1).message.type, "chooser-fill");
+});
+
+test("popup converts the selected browser favicon only after explicit confirmation", async () => {
+  const elements = new Map(), sent = [];
+  function byId(id) {
+    if (!elements.has(id)) elements.set(id, {
+      textContent: "", classList: { toggle() {} }, focus() {}, addEventListener() {}, append() {}, replaceChildren() {}
+    });
+    return elements.get(id);
+  }
+  let draws = 0;
+  const canvas = { getContext: () => ({ drawImage() { draws++; } }),
+    toDataURL: () => "data:image/png;base64,iVBORw0KGgoABC" };
+  const sandbox = vm.createContext({
+    document: { getElementById: byId, querySelectorAll: () => [], createElement: () => canvas },
+    URL, chrome: { runtime: { async sendMessage(message) {
+      if (message.type === "popup-list") return { type: "noMatch", url: "https://example.test/" };
+      if (message.type === "popup-icon") { sent.push(message); return { type: "saved" }; }
+      return { type: "ready" };
+    } } }
+  });
+  await vm.runInContext(readFileSync(join(__dirname, "..", "popup.js"), "utf8"), sandbox);
+  vm.runInContext('selected={id:"selected",accountId:"a"}; selectedIcon={naturalWidth:32}', sandbox);
+  await byId("importIcon").onclick();
+  assert.equal(draws, 0);
+  assert.equal(sent.length, 0);
+  await byId("importIcon").onclick();
+  assert.equal(draws, 1);
+  assert.equal(sent[0].entryId, "selected");
+  assert.equal(sent[0].iconPng, "iVBORw0KGgoABC");
+  assert.equal(sent[0].password, undefined);
 });
 
 test("popup saves directly when unlocked and preserves the form if the desktop locks mid-edit", async () => {

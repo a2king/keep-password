@@ -41,6 +41,18 @@
           <SolidColorBrush x:Key="GlassFieldBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="GlassFieldStroke" Color="#C9D0DC" />
           <SolidColorBrush x:Key="GlassPopupSolidBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="GlassDrawerScrim" Color="#3CEAF0F8" />
+          <BoxShadows x:Key="GlassDrawerShadow">-3 7 20 0 #25283956</BoxShadows>
+          <LinearGradientBrush x:Key="GlassDrawerSurface" StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Offset="0" Color="#FFE8F1FF" />
+            <GradientStop Offset="0.08" Color="#FFF4F8FF" />
+            <GradientStop Offset="1" Color="#FFFFFFFF" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="GlassDrawerRim" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#D9FFFFFF" />
+            <GradientStop Offset="0.43" Color="#7394A7C4" />
+            <GradientStop Offset="1" Color="#C9E5EFFC" />
+          </LinearGradientBrush>
           <!-- 玻璃块：白 96% → 62%，顶部更亮更不透明 -->
           <LinearGradientBrush x:Key="GlassThumbBrush" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Offset="0" Color="#F5FFFFFF" />
@@ -92,6 +104,18 @@
           <SolidColorBrush x:Key="GlassFieldBrush" Color="#2B2F38" />
           <SolidColorBrush x:Key="GlassFieldStroke" Color="#4A5160" />
           <SolidColorBrush x:Key="GlassPopupSolidBrush" Color="#2B2F38" />
+          <SolidColorBrush x:Key="GlassDrawerScrim" Color="#440D1420" />
+          <BoxShadows x:Key="GlassDrawerShadow">-3 7 20 0 #66000000</BoxShadows>
+          <LinearGradientBrush x:Key="GlassDrawerSurface" StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Offset="0" Color="#FF293D5B" />
+            <GradientStop Offset="0.08" Color="#FF1C2E49" />
+            <GradientStop Offset="1" Color="#FF1B293E" />
+          </LinearGradientBrush>
+          <LinearGradientBrush x:Key="GlassDrawerRim" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#66CBD8EF" />
+            <GradientStop Offset="0.43" Color="#28D4E1FA" />
+            <GradientStop Offset="1" Color="#4A91AAD2" />
+          </LinearGradientBrush>
           <!-- 规格 34%→14%；实测选中蓝字在 34% 白底上对比度只有 3.3:1，降到 15%→8%（叠在凹槽上仍明显亮于凹槽） -->
           <LinearGradientBrush x:Key="GlassThumbBrush" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Offset="0" Color="#26FFFFFF" />

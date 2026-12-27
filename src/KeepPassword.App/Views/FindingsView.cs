@@ -12,7 +12,7 @@ public abstract class FindingsView : UserControl
 
     protected FindingsView(string title, string subtitle)
     {
-        var heading = new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeight.SemiBold };
+        var heading = new TextBlock { Text = title, FontSize = 25, FontWeight = FontWeight.SemiBold };
         heading.Classes.Add("h1");
         var caption = new TextBlock { Text = subtitle, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
         caption.Classes.Add("muted");
@@ -21,7 +21,7 @@ public abstract class FindingsView : UserControl
         Grid.SetColumn(_actions, 1);
         header.Children.Add(_actions);
 
-        var layout = new DockPanel { Margin = new Thickness(28, 24), MaxWidth = 760 };
+        var layout = new DockPanel { Margin = new Thickness(28, 24), MaxWidth = 822 };
         DockPanel.SetDock(header, Dock.Top);
         layout.Children.Add(header);
         layout.Children.Add(new ScrollViewer { Content = _body });
@@ -61,7 +61,7 @@ public abstract class FindingsView : UserControl
         AddBlock(Card(new StackPanel { Spacing = 8, Children = { heading, text } }));
     }
 
-    protected void AddFindings(IEnumerable<(string Name, string Domain, string Advice)> findings)
+    protected StackPanel AddFindings(IEnumerable<(string Name, string Domain, string Advice)> findings)
     {
         var list = new StackPanel { Spacing = 10 };
         foreach (var (name, domain, advice) in findings)
@@ -79,6 +79,7 @@ public abstract class FindingsView : UserControl
         }
 
         AddBlock(list);
+        return list;
     }
 
     private static Border Card(Control child)

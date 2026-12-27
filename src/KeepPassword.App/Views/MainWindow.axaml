@@ -78,16 +78,30 @@
     </DataTemplate>
   </Window.Resources>
   <Window.Styles>
+    <Style Selector="Button.nav PathIcon">
+      <Setter Property="Foreground" Value="{DynamicResource Kp.Text}" />
+    </Style>
+    <Style Selector="Button.nav.active PathIcon">
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Grid#EntryList Button.ghost /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Kp.Glass}" />
+      <Setter Property="Foreground" Value="{DynamicResource Kp.Text}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Kp.Liquid.Edge}" />
+    </Style>
+    <Style Selector="Grid#EntryList Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Kp.AccentSoft}" />
+    </Style>
     <Style Selector="Grid.short-window Button.nav">
-      <Setter Property="Padding" Value="8,5" />
-      <Setter Property="Margin" Value="8,1" />
+      <Setter Property="Padding" Value="4,3" />
+      <Setter Property="Margin" Value="4,0" />
     </Style>
   </Window.Styles>
   <Panel>
-  <Grid x:Name="VaultRoot" x:DataType="vm:MainViewModel" ColumnDefinitions="88,*" IsVisible="False">
+  <Grid x:Name="VaultRoot" Background="{DynamicResource Kp.Workspace}" x:DataType="vm:MainViewModel" ColumnDefinitions="100,*" IsVisible="False">
     <!-- 左侧极客现代导航侧栏 -->
-    <Border Background="{DynamicResource Kp.Sidebar}" BorderBrush="{DynamicResource Kp.Border}" BorderThickness="0,0,1,0">
-      <DockPanel x:Name="VaultSidebar" Margin="0,24,0,12">
+    <Border Classes="glass-rail" Margin="10,10,6,10" CornerRadius="31">
+      <DockPanel x:Name="VaultSidebar" Margin="0,14,0,8">
         <StackPanel DockPanel.Dock="Top" Spacing="6">
           <Image Source="/Assets/logo.png" Width="40" Height="40" HorizontalAlignment="Center" Margin="0,4,0,12" />
           <Button x:Name="NavItems" Classes="nav active" Click="OnNavItems" ToolTip.Tip="保险库条目">
@@ -160,12 +174,13 @@
     </Border>
 
     <Grid Grid.Column="1" ClipToBounds="True">
-      <Grid x:Name="ItemsPage" ClipToBounds="True">
-        <Grid x:Name="ItemsListPane" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="20,44,20,12" Background="Transparent" PointerPressed="OnListBlankPressed">
+      <Grid x:Name="ItemsPage" RowDefinitions="32,5*,90*,5*" ClipToBounds="True">
+        <Grid x:Name="ItemsListPane" Grid.RowSpan="4" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="16,40,22,10" Background="Transparent">
           <!-- 顶部：搜索 + 操作 + 空间下拉 -->
-          <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,14">
+          <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,12">
             <Grid ColumnDefinitions="Auto,*">
-              <TextBox x:Name="SearchBox" Grid.ColumnSpan="2" Text="{Binding Search}" Watermark="搜索名称、账号或拼音，空格组合关键词" LetterSpacing="1" Padding="34,8,36,8" Background="{DynamicResource Kp.Surface}" KeyDown="OnSearchKeyDown">
+              <TextBlock Text="密码箱" FontSize="25" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,30,0" />
+              <TextBox x:Name="SearchBox" Grid.Column="1" CornerRadius="23" Text="{Binding Search}" Watermark="搜索名称、账号或拼音，空格组合关键词" LetterSpacing="1" Padding="34,8,36,8" Background="{DynamicResource Kp.Surface}" KeyDown="OnSearchKeyDown">
                 <TextBox.Template>
                   <ControlTemplate TargetType="TextBox">
                     <Panel>
@@ -200,13 +215,13 @@
                   </ControlTemplate>
                 </TextBox.Template>
               </TextBox>
-              <PathIcon Data="{StaticResource Icon.Search}" Width="15" Height="15" Foreground="{DynamicResource Kp.TextMuted}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+              <PathIcon Grid.Column="1" HorizontalAlignment="Left" Data="{StaticResource Icon.Search}" Width="15" Height="15" Foreground="{DynamicResource Kp.TextMuted}" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
               <Button Grid.Column="1" Classes="icon" ToolTip.Tip="清除搜索 (Esc)" IsVisible="{Binding HasSearch}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0" Click="OnClearSearch">
                 <PathIcon Data="{StaticResource Icon.Clear}" Width="14" Height="14" />
               </Button>
             </Grid>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="10,0,0,0">
-              <Button x:Name="NewItemButton" Classes="accent" Content="+ 新建">
+              <Button x:Name="NewItemButton" Background="{DynamicResource Kp.Action}" CornerRadius="22" Height="42" MinWidth="94" HorizontalContentAlignment="Center" Classes="accent" Content="+ 新建">
                 <Button.Flyout>
                   <MenuFlyout Placement="BottomEdgeAlignedRight">
                     <MenuItem Header="登录" Tag="login" Click="OnNewItem" />
@@ -226,7 +241,7 @@
                 </Button.Flyout>
               </Button>
             </StackPanel>
-            <ComboBox x:Name="SpaceSelector" Grid.Column="2"
+            <ComboBox x:Name="SpaceSelector" CornerRadius="21" Grid.Column="2"
                       Width="190"
                       Margin="10,0,0,0"
                       VerticalAlignment="Stretch"
@@ -248,7 +263,8 @@
           </Grid>
 
           <!-- 类型卡片 -->
-          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,3">
+            <Border Background="{DynamicResource GlassTroughBrush}" CornerRadius="23" Margin="0,0,0,2" />
             <ScrollViewer x:Name="KindViewport" MaxHeight="96"
                           AllowAutoHide="False" HorizontalScrollBarVisibility="Disabled">
               <ItemsControl x:Name="KindFiltersList" ItemsSource="{Binding KindFilters}" Height="48" ClipToBounds="True">
@@ -259,7 +275,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:FilterItemView">
-                    <Button Classes="filter-card" Classes.selected="{Binding IsSelected}" Tag="{Binding Key}" Click="OnKindFilter" Width="132" Margin="0,0,8,8">
+                    <Button Classes="filter-card" Classes.selected="{Binding IsSelected}" Tag="{Binding Key}" Click="OnKindFilter" MinWidth="86" MaxWidth="160" Height="36" Margin="4,5,0,7">
                       <Grid ColumnDefinitions="*,Auto">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                           <PathIcon Data="{StaticResource Icon.Star}" Width="14" Height="14" Foreground="{DynamicResource Kp.Star}" IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" />
@@ -274,7 +290,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
-            <Button x:Name="KindFiltersToggleButton" Grid.Column="1" Classes="icon" Width="28" Height="28" ToolTip.Tip="展开类型筛选" Click="OnToggleKindFilters" VerticalAlignment="Top">
+            <Button x:Name="KindFiltersToggleButton" Grid.Column="1" Classes="icon" Width="28" Height="28" Margin="0,9,6,0" ToolTip.Tip="展开类型筛选" Click="OnToggleKindFilters" VerticalAlignment="Top">
               <Panel>
                 <PathIcon x:Name="KindFiltersCollapsedIcon" Data="{StaticResource Icon.ChevronDownThin}" Width="16" Height="16" />
                 <PathIcon x:Name="KindFiltersExpandedIcon" Data="{StaticResource Icon.ChevronUpThin}" Width="16" Height="16" IsVisible="False" />
@@ -283,8 +299,7 @@
           </Grid>
 
           <!-- 标签卡片 -->
-          <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="2,0,0,8">
-            <TextBlock Text="标签" Classes="label" Margin="0" />
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="2,3,0,0">
             <Button x:Name="TagFiltersToggleButton" Grid.Column="1" Classes="icon" Width="28" Height="28" ToolTip.Tip="展开标签筛选" Click="OnToggleTagFilters" VerticalAlignment="Top">
               <Panel>
                 <PathIcon x:Name="TagFiltersCollapsedIcon" Data="{StaticResource Icon.ChevronDownThin}" Width="16" Height="16" />
@@ -292,7 +307,7 @@
               </Panel>
             </Button>
           </Grid>
-          <ScrollViewer x:Name="TagViewport" Grid.Row="3" Margin="0,0,0,10" MaxHeight="96"
+          <ScrollViewer x:Name="TagViewport" Grid.Row="3" Margin="0,0,36,0" MaxHeight="96"
                         AllowAutoHide="False" HorizontalScrollBarVisibility="Disabled">
             <ItemsControl x:Name="TagFiltersList" ItemsSource="{Binding TagFilters}" Height="48" ClipToBounds="True">
               <ItemsControl.ItemsPanel>
@@ -302,10 +317,11 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:FilterItemView">
-                  <Button Classes="filter-card" Classes.selected="{Binding IsSelected}" Tag="{Binding Key}" Click="OnTagFilter" Width="168" Margin="0,0,8,8">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                      <Border Grid.Column="1" Classes="count-badge" Margin="8,0,0,0">
+                  <Button Classes="filter-card" Classes.selected="{Binding IsSelected}" Tag="{Binding Key}" Click="OnTagFilter" MaxWidth="174" Height="36" Margin="0,4,6,8">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Ellipse Width="8" Height="8" Margin="1,0,8,0" Fill="{DynamicResource Kp.Accent}" DataContextChanged="OnTagDotChanged" />
+                      <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <Border Grid.Column="2" Classes="count-badge" Margin="8,0,0,0">
                         <TextBlock Text="{Binding Count}" />
                       </Border>
                     </Grid>
@@ -316,7 +332,7 @@
           </ScrollViewer>
 
           <!-- 账号卡片 -->
-          <Grid Grid.Row="4" RowDefinitions="Auto,*">
+          <Grid x:Name="EntryList" Grid.Row="4" RowDefinitions="Auto,*">
             <Grid ColumnDefinitions="*,Auto" Margin="2,0,2,8">
               <TextBlock Text="条目" Classes="label" Margin="0" VerticalAlignment="Center" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
@@ -368,7 +384,7 @@
                           <Button Theme="{StaticResource CardButtonTheme}" Classes="account-card" Classes.compact="{Binding Compact}"
                                   Classes.selected="{Binding IsSelected}" Tag="{Binding Id}" Click="OnEntry" ContextRequested="OnEntryContext" Margin="0,0,12,12">
                             <Grid ColumnDefinitions="44,*">
-                              <Border Classes="kind-tile" Classes.logo="{Binding HasLogo}" Width="36" Height="36" CornerRadius="10" VerticalAlignment="Center" HorizontalAlignment="Left">
+                              <Border Classes="kind-tile" Classes.logo="{Binding HasLogo}" Width="38" Height="38" CornerRadius="12" VerticalAlignment="Center" HorizontalAlignment="Left">
                                 <Panel>
                                   <TextBlock Text="{Binding KindBadge}"
                                              IsVisible="{Binding !HasLogo}"
@@ -385,7 +401,7 @@
                               </Border>
                               <StackPanel Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" Spacing="3">
                                 <Grid ColumnDefinitions="*,Auto,Auto">
-                                  <views:SearchLabel Query="{Binding Query}" Caption="{Binding Address}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" />
+                                  <views:SearchLabel Query="{Binding Query}" Caption="{Binding Address}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
                                   <PathIcon Grid.Column="1" Data="{StaticResource Icon.Star}" Width="14" Height="14" Foreground="{DynamicResource Kp.Star}" Margin="6,0,0,0" VerticalAlignment="Center" IsVisible="{Binding Favorite}" />
                                   <!-- 空间：灰色小字，与彩色标签区分；过长截断，悬停看全名。 -->
                                   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" Margin="6,0,0,0" MaxWidth="96" VerticalAlignment="Center"
@@ -424,24 +440,27 @@
           </Grid>
 
           <TextBlock Grid.Row="5" Text="{Binding AutofillHint}" Classes="muted" FontSize="11.5" TextWrapping="Wrap" Margin="2,8,0,0" />
+          <Border x:Name="DetailScrim" Grid.Row="4" IsVisible="False" Opacity="0"
+                  Background="{DynamicResource GlassDrawerScrim}" IsHitTestVisible="False" />
         </Grid>
 
         <!-- Slide a fixed-width overlay without remeasuring the list on every frame. -->
-        <Grid x:Name="DetailHost" Width="480" HorizontalAlignment="Right"
-              Background="Transparent" ClipToBounds="True" IsVisible="False">
+        <Grid x:Name="DetailHost" Grid.Row="2" Width="480" HorizontalAlignment="Right"
+              Margin="0,0,12,0" Background="Transparent" IsVisible="False">
         <Border x:Name="DetailPanel"
                 Width="480"
                 HorizontalAlignment="Left"
-                Classes="panel"
-                Background="{DynamicResource Kp.Bg}"
-                BorderBrush="{DynamicResource Kp.Border}"
-                BorderThickness="1,0,0,0">
+                Background="{DynamicResource GlassDrawerSurface}"
+                BorderBrush="{DynamicResource GlassDrawerRim}"
+                BorderThickness="1"
+                CornerRadius="25" ClipToBounds="True"
+                BoxShadow="{DynamicResource GlassDrawerShadow}">
           <Panel>
-          <details:DetailPanelView x:Name="ModernDetail" IsVisible="False" Margin="0,32,0,0" />
+          <details:DetailPanelView x:Name="ModernDetail" IsVisible="False" Background="Transparent" />
           <!-- 其他类型继续使用原编辑器，避免本轮三种详情重构丢失现有字段。 -->
           <!-- 头部（DetailHeader）和底栏（SaveBar）与新版详情共用同一套控件、同样的位置和底色，
                所有条目类型的头部、底部完全一致；中间仍是原来的字段卡片。 -->
-          <Grid x:Name="DetailContent" RowDefinitions="Auto,*,Auto,64" Margin="0,32,0,0" Background="{DynamicResource Detail.Background}">
+          <Grid x:Name="DetailContent" RowDefinitions="Auto,*,Auto,64">
             <dc:DetailHeader x:Name="LegacyHeader" Title="{Binding Name, Mode=TwoWay}" />
             <Panel Grid.Row="1" Margin="28,12,28,0">
               <ScrollViewer x:Name="DetailScroller" Margin="0,0,-20,0">
@@ -674,23 +693,23 @@
         </Grid>
       </Grid>
 
-      <Border x:Name="GeneratorPage" IsVisible="False" Background="{DynamicResource Kp.Bg}" Padding="0,32,0,0">
+      <Border x:Name="GeneratorPage" IsVisible="False" Background="Transparent" Padding="0,32,0,0">
         <views:PasswordGeneratorView x:Name="GeneratorRoot" />
       </Border>
 
-      <Border x:Name="TotpPage" IsVisible="False" Background="{DynamicResource Kp.Bg}" Padding="0,32,0,0">
+      <Border x:Name="TotpPage" IsVisible="False" Background="Transparent" Padding="0,32,0,0">
         <views:TotpView x:Name="TotpRoot" />
       </Border>
 
-      <Border x:Name="AuditPage" IsVisible="False" Background="{DynamicResource Kp.Bg}" Padding="0,32,0,0">
+      <Border x:Name="AuditPage" IsVisible="False" Background="Transparent" Padding="0,32,0,0">
         <views:AuditView x:Name="AuditRoot" />
       </Border>
 
-      <Border x:Name="BreachPage" IsVisible="False" Background="{DynamicResource Kp.Bg}" Padding="0,32,0,0">
+      <Border x:Name="BreachPage" IsVisible="False" Background="Transparent" Padding="0,32,0,0">
         <views:BreachView x:Name="BreachRoot" />
       </Border>
 
-      <Border x:Name="SettingsPage" IsVisible="False" Background="{DynamicResource Kp.Bg}" Padding="0,32,0,0">
+      <Border x:Name="SettingsPage" IsVisible="False" Background="Transparent" Padding="0,32,0,0">
         <views:SettingsView x:Name="SettingsRoot" />
       </Border>
     </Grid>
