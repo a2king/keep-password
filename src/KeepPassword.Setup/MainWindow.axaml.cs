@@ -38,7 +38,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        StepTitle.Text = "第 1 步 / 共 3 步 · 选项";
+        VersionText.Text = $"安装向导  ·  v{InstallConstants.Version}";
+        ShowPage();
         var existing = FindExistingInstall();
         if (existing is null)
         {
@@ -53,10 +54,10 @@ public partial class MainWindow : Window
         AutostartBox.IsChecked = AutostartRegistration.ResolveEnabled(CacheDirectory.TryGetLaunchAtStartup(CacheDirectory.SettingsFile()));
         var version = existing.Version is null ? "" : " v" + existing.Version;
         var reinstall = existing.Version == InstallConstants.Version;
-        WelcomeTitle.Text = reinstall ? "重新安装 Keep Password" : "更新 Keep Password";
+        WelcomeTitle.Text = reinstall ? "重新安装" : "更新 Keep Password";
         WelcomeText.Text = reinstall
-            ? $"检测到已安装{version}，将重新安装到原安装目录。保险库和缓存不会被删除。"
-            : $"检测到已安装{version}，将更新到 v{InstallConstants.Version} 并覆盖原安装目录。保险库和缓存不会被删除。";
+            ? $"已安装{version}。重新安装将保留你的保险库和缓存。"
+            : $"从{version} 更新至 v{InstallConstants.Version}，保留你的保险库和缓存。";
         InstallButton.Content = reinstall ? "重新安装" : "立即更新";
     }
 
@@ -88,7 +89,7 @@ public partial class MainWindow : Window
     private void ShowInstallStepDone(string status)
     {
         StopFlush();
-        ProgressHeading.Text = _installSucceeded ? "安装写入完成" : _finishTitle;
+        ProgressHeading.Text = _installSucceeded ? "程序文件已安装" : _finishTitle;
         ProgressText.Text = status;
         if (_installSucceeded)
         {
@@ -114,7 +115,7 @@ public partial class MainWindow : Window
         ExtensionPanel.IsVisible = _installSucceeded;
         FinishButton.Content = _finishButtonText;
         ShowPage(finish: true);
-        StepTitle.Text = _installSucceeded ? "第 3 步 / 共 3 步 · 完成" : _finishTitle;
+        SuccessIcon.IsVisible = _installSucceeded;
     }
 
     private void OnInstallEdgeExtension(object? sender, RoutedEventArgs e) => OpenExtensionStore(edge: true);
@@ -174,7 +175,6 @@ public partial class MainWindow : Window
 
         InstallButton.IsEnabled = false;
         ShowPage(progress: true);
-        StepTitle.Text = "第 2 步 / 共 3 步 · 安装";
         ProgressHeading.Text = "正在安装…";
         ProgressNextButton.IsVisible = false;
         ProgressNextButton.IsEnabled = false;
@@ -247,11 +247,11 @@ public partial class MainWindow : Window
             _launchAfterClose = options.LaunchAfterInstall && File.Exists(exe) ? exe : null;
             _finishTitle = "安装完成";
             _finishText = "Keep Password 已安装到：" + target +
-                          (_launchAfterClose is not null ? "\n点击「完成」关闭安装程序后将自动启动。" : "\n可从开始菜单或桌面快捷方式打开。");
+                          (_launchAfterClose is not null ? "\n点击“完成”后将自动启动 Keep Password。" : "\n可从安装目录运行 Keep Password。");
             _finishError = null;
             _finishSummary = DescribeSummary(summary);
             _finishButtonText = "完成";
-            ShowInstallStepDone("安装完成，可查看上方日志，然后点「下一步」。");
+            ShowInstallStepDone("点击“下一步”查看安装结果。");
         }
         catch (OperationCanceledException ex)
         {
@@ -275,7 +275,7 @@ public partial class MainWindow : Window
             _finishError = ex.Message;
             _finishSummary = null;
             _finishButtonText = "关闭";
-            ShowInstallStepDone("安装失败，可查看上方日志。");
+            ShowInstallStepDone("安装失败，请查看下方日志。");
         }
         finally
         {
@@ -303,7 +303,7 @@ public partial class MainWindow : Window
         }
 
         return summary.RegistryWrites == 0
-            ? "系统设置无需改动（注册表 0 项写入）。"
+            ? "系统设置已是最新，无需更改。"
             : $"已更新 {summary.RegistryWrites} 项系统设置，{summary.RegistryUnchanged} 项原本就是最新。";
     }
 
@@ -342,10 +342,10 @@ public partial class MainWindow : Window
             }).Distinct());
 
             return await ConfirmCloseRunningAsync(
-                "需要退出正在运行的程序",
-                "检测到以下程序仍在运行，会占用安装目录中的文件，导致无法覆盖更新：\n\n"
+                "退出 Keep Password 后继续安装？",
+                "以下进程正在占用安装文件，请先保存未完成的修改。\n\n"
                 + names
-                + "\n\n确认后将退出这些程序并继续安装；取消则中止安装。",
+                + "\n\n选择“退出并继续”将关闭以上进程并继续安装。",
                 running);
         }
         catch (Exception)
@@ -378,7 +378,7 @@ public partial class MainWindow : Window
         var titleBlock = new TextBlock
         {
             Text = title,
-            FontSize = 17,
+            FontSize = 19,
             FontWeight = FontWeight.SemiBold,
             Margin = new Thickness(0, 0, 0, 10)
         };
@@ -463,7 +463,7 @@ public partial class MainWindow : Window
             Spacing = 10,
             Children = { cancel, ok }
         };
-        window.Content = CreateConfirmCard(new StackPanel { Children = { titleBlock, text, status, buttons } });
+        window.Content = CreateConfirmCard(titleBlock, new StackPanel { Children = { text, status } }, buttons);
         window.Closing += (_, e) =>
         {
             // 退出进行中禁止关掉弹窗；成功结束后 accepted=true 且已解除 busy，允许关闭。
@@ -487,7 +487,7 @@ public partial class MainWindow : Window
             }
         };
 
-        await window.ShowDialog(this);
+        await ShowConfirmationAsync(window);
         _closingProcesses = false;
         if (!ProgressPage.IsVisible)
         {
@@ -509,7 +509,7 @@ public partial class MainWindow : Window
         var titleBlock = new TextBlock
         {
             Text = title,
-            FontSize = 17,
+            FontSize = 19,
             FontWeight = FontWeight.SemiBold,
             Margin = new Thickness(0, 0, 0, 10)
         };
@@ -539,7 +539,7 @@ public partial class MainWindow : Window
             Spacing = 10,
             Children = { cancel, ok }
         };
-        window.Content = CreateConfirmCard(new StackPanel { Children = { titleBlock, text, buttons } });
+        window.Content = CreateConfirmCard(titleBlock, text, buttons);
         window.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -555,8 +555,20 @@ public partial class MainWindow : Window
             }
         };
 
-        await window.ShowDialog(this);
+        await ShowConfirmationAsync(window);
         return accepted;
+    }
+
+    private async Task ShowConfirmationAsync(Window window)
+    {
+        DialogShade.IsVisible = true;
+        Wizard.Effect = new BlurEffect { Radius = 2.5 };
+        try { await window.ShowDialog(this); }
+        finally
+        {
+            Wizard.Effect = null;
+            DialogShade.IsVisible = false;
+        }
     }
 
     private Window CreateConfirmWindow(string title) =>
@@ -568,21 +580,35 @@ public partial class MainWindow : Window
             CanResize = false,
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            SystemDecorations = SystemDecorations.BorderOnly,
+            SystemDecorations = SystemDecorations.None,
+            TransparencyLevelHint = [WindowTransparencyLevel.Transparent],
             Background = Brushes.Transparent
         };
 
-    private static Border CreateConfirmCard(Control child) =>
+    private static Border CreateConfirmCard(Control title, Control body, Control buttons) =>
         new()
         {
-            Margin = new Thickness(12),
-            Padding = new Thickness(22),
+            Margin = new Thickness(18),
+            Padding = new Thickness(24),
             Background = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.Parse("#D0D7E2")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#F2F5FA")),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
-            BoxShadow = BoxShadows.Parse("0 12 28 0 #33000000"),
-            Child = child
+            CornerRadius = new CornerRadius(24),
+            BoxShadow = BoxShadows.Parse("0 5 15 0 #26203858"),
+            Child = new StackPanel
+            {
+                Children =
+                {
+                    title,
+                    new ScrollViewer
+                    {
+                        MaxHeight = 250,
+                        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                        Content = body
+                    },
+                    buttons
+                }
+            }
         };
 
     private void ShowPage(bool progress = false, bool finish = false)
@@ -590,6 +616,11 @@ public partial class MainWindow : Window
         WelcomePage.IsVisible = !progress && !finish;
         ProgressPage.IsVisible = progress;
         FinishPage.IsVisible = finish;
+        StepTitle.Text = finish ? "3 / 3    安装结果" : progress ? "2 / 3    安装进度" : "1 / 3    安装选项";
+        var active = new SolidColorBrush(Color.Parse("#2461EE"));
+        var inactive = new SolidColorBrush(Color.Parse("#D7DEEA"));
+        ProgressMark.Background = progress || finish ? active : inactive;
+        FinishMark.Background = finish ? active : inactive;
     }
 
     protected override void OnClosed(EventArgs e)

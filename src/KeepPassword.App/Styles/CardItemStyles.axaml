@@ -21,7 +21,7 @@
           <BoxShadows x:Key="CardShadowHover">0 8 24 0 #14000000</BoxShadows>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="CardBackground" Color="#29292C" />
+          <SolidColorBrush x:Key="CardBackground" Color="#222E43" />
           <SolidColorBrush x:Key="CardBorderBrush" Color="#24EBEBF5" />
           <SolidColorBrush x:Key="CardHoverBorderBrush" Color="#665CAEFF" />
           <!-- 暗色表面叠加约 5.5% / 9% 蓝色，保留中性的卡片层级。 -->
@@ -47,8 +47,8 @@
         <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource CardTextBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="10" />
-        <Setter Property="Padding" Value="12,10" />
+        <Setter Property="CornerRadius" Value="17" />
+        <Setter Property="Padding" Value="14,13" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FocusAdorner" Value="{x:Null}" />
@@ -89,7 +89,7 @@
                                 RecognizesAccessKey="True" />
               <Border x:Name="PART_FocusRing"
                       Margin="-3"
-                      CornerRadius="13"
+                      CornerRadius="20"
                       BorderThickness="2"
                       BorderBrush="{DynamicResource CardFocusRingBrush}"
                       IsHitTestVisible="False" />
@@ -184,8 +184,8 @@
         <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource CardTextBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="10" />
-        <Setter Property="Padding" Value="12,10" />
+        <Setter Property="CornerRadius" Value="17" />
+        <Setter Property="Padding" Value="14,13" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FocusAdorner" Value="{x:Null}" />
@@ -227,7 +227,7 @@
                                 RecognizesAccessKey="True" />
               <Border x:Name="PART_FocusRing"
                       Margin="-3"
-                      CornerRadius="13"
+                      CornerRadius="20"
                       BorderThickness="2"
                       BorderBrush="{DynamicResource CardFocusRingBrush}"
                       IsHitTestVisible="False" />

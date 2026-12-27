@@ -11,113 +11,118 @@
         WindowStartupLocation="CenterScreen"
         Icon="/Assets/app.ico">
   <Panel>
-    <Border>
-      <Border.Background>
-        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-          <GradientStop Color="#151B2B" Offset="0" />
-          <GradientStop Color="#1F2A44" Offset="0.55" />
-          <GradientStop Color="#0B4F9C" Offset="1" />
-        </LinearGradientBrush>
-      </Border.Background>
-    </Border>
-
-    <!-- 固定内容区宽度，避免进度条/日志随进度值改变测量宽度 -->
-    <Border Background="White" CornerRadius="18" Margin="24" Padding="28" BoxShadow="0 18 48 0 #1A152033"
-            HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-      <Grid RowDefinitions="Auto,*">
-        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,0,18">
-          <Image Source="/Assets/logo.png" Width="40" Height="40" />
-          <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="Keep Password" FontSize="22" FontWeight="SemiBold" />
-            <TextBlock x:Name="StepTitle" Text="安装向导" Foreground="#6B778C" FontSize="12" />
-          </StackPanel>
+    <Panel.Background>
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#FBFBFC" />
+        <GradientStop Offset="0.55" Color="#EFF1F6" />
+        <GradientStop Offset="1" Color="#F8F8FA" />
+      </LinearGradientBrush>
+    </Panel.Background>
+    <Grid x:Name="Wizard" Margin="20,18,20,20" RowDefinitions="54,*" RowSpacing="14">
+      <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,0">
+        <Image Source="/Assets/logo.png" Width="42" Height="42" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0" Spacing="2">
+          <TextBlock Text="Keep Password" FontSize="19" FontWeight="SemiBold" />
+          <TextBlock x:Name="VersionText" FontSize="12" Foreground="#596880" />
         </StackPanel>
-
-        <!-- 欢迎页 -->
-        <StackPanel x:Name="WelcomePage" Grid.Row="1" Spacing="0">
-          <TextBlock x:Name="WelcomeTitle" Text="欢迎安装 Keep Password"
-                     FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
-          <TextBlock x:Name="WelcomeText" Text="将覆盖已有安装目录中的程序文件，并清理旧版本残留。保险库和缓存不会被删除。不需要安装 .NET。"
-                     TextWrapping="Wrap" Foreground="#6B778C" Margin="0,0,0,14" />
-          <TextBlock Text="安装目录" FontSize="12" FontWeight="SemiBold" Foreground="#6B778C" Margin="0,0,0,6" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBox x:Name="PathBox" />
-            <Button Grid.Column="1" Content="浏览" Click="OnBrowse" Padding="12,8" CornerRadius="10" />
+        <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="7">
+          <TextBlock x:Name="StepTitle" FontSize="13" Foreground="#465673" HorizontalAlignment="Right" />
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4" Width="106" Height="4">
+            <Border CornerRadius="2" Background="#2461EE" />
+            <Border x:Name="ProgressMark" Grid.Column="1" CornerRadius="2" Background="#D7DEEA" />
+            <Border x:Name="FinishMark" Grid.Column="2" CornerRadius="2" Background="#D7DEEA" />
           </Grid>
-          <CheckBox x:Name="StartMenuBox" Content="创建开始菜单快捷方式" IsChecked="True" Margin="0,16,0,0" />
-          <CheckBox x:Name="DesktopBox" Content="创建桌面快捷方式" IsChecked="True" Margin="0,8,0,0" />
-          <CheckBox x:Name="LaunchBox" Content="安装完成后立即运行" IsChecked="True" Margin="0,8,0,0" />
-          <!-- 默认不勾选：不再悄悄把程序加入开机启动，由用户自己决定（之后也可以在设置里改）。 -->
-          <CheckBox x:Name="AutostartBox" Content="开机时自动启动（最小化到托盘）" IsChecked="False" Margin="0,8,0,0" />
-          <TextBlock x:Name="WelcomeError" TextWrapping="Wrap" Foreground="#D14343" Margin="0,12,0,0" IsVisible="False" />
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,20,0,0">
-            <Button Classes="ghost" Content="取消" Click="OnCancel" />
-            <Button x:Name="InstallButton" Classes="accent" Content="立即安装" Click="OnStartInstall" />
-          </StackPanel>
         </StackPanel>
-
-        <!-- 进度页：进度条与日志始终占满整行宽度；日志直接显示。100% 之后点“下一步”才进入完成页。 -->
-        <Grid x:Name="ProgressPage" Grid.Row="1" IsVisible="False" RowDefinitions="Auto,*,Auto">
-          <StackPanel Grid.Row="0" Spacing="0">
-            <TextBlock x:Name="ProgressHeading" Text="正在安装…"
-                       FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
-            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
-              <TextBlock x:Name="ProgressText" Text="准备中" TextTrimming="CharacterEllipsis" Foreground="#6B778C" />
-              <TextBlock x:Name="PercentText" Grid.Column="1" Text="0%" FontWeight="SemiBold"
-                         Foreground="#0B4F9C" Margin="12,0,0,0" MinWidth="48" HorizontalAlignment="Right"
-                         TextAlignment="Right" />
-            </Grid>
-            <ProgressBar x:Name="ProgressBar" Minimum="0" Maximum="100" Height="10" CornerRadius="5"
-                         HorizontalAlignment="Stretch" />
-          </StackPanel>
-          <Border Grid.Row="1" Background="#F5F7FA" BorderBrush="#E3E8EF" BorderThickness="1" CornerRadius="8"
-                  Margin="0,14,0,0" MinHeight="160">
-            <ScrollViewer x:Name="LogScroller" HorizontalScrollBarVisibility="Disabled"
-                          VerticalScrollBarVisibility="Auto">
-              <SelectableTextBlock x:Name="LogText"
-                                   FontFamily="Cascadia Mono, Consolas, monospace"
-                                   FontSize="11.5"
-                                   LineHeight="18"
-                                   Foreground="#4A5568"
-                                   TextWrapping="Wrap"
-                                   Margin="10,8" />
-            </ScrollViewer>
-          </Border>
-          <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,16,0,0">
-            <Button x:Name="ProgressNextButton" Classes="accent" Content="下一步"
-                    IsVisible="False" IsEnabled="False" Click="OnProgressNext" />
-          </StackPanel>
-        </Grid>
-
-        <!-- 完成页：点“下一步”之后才出现，询问是否安装浏览器扩展，然后完成。 -->
-        <Grid x:Name="FinishPage" Grid.Row="1" IsVisible="False" RowDefinitions="Auto,*,Auto">
-          <StackPanel Grid.Row="0">
-            <TextBlock x:Name="FinishTitle" Text="安装完成"
-                       FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
-            <TextBlock x:Name="FinishText"
-                       Text="Keep Password 已安装到本机。可以开始使用了。"
-                       TextWrapping="Wrap" Foreground="#6B778C" Margin="0,0,0,12" />
-            <TextBlock x:Name="FinishError" TextWrapping="Wrap" Foreground="#D14343" Margin="0,0,0,12" IsVisible="False" />
-            <TextBlock x:Name="FinishSummary" TextWrapping="Wrap" Foreground="#6B778C" FontSize="12" Margin="0,0,0,12" IsVisible="False" />
-          </StackPanel>
-          <!-- 浏览器里自动填充还需要装一个浏览器扩展；本机连接已经由安装程序登记好了。 -->
-          <Border x:Name="ExtensionPanel" Grid.Row="1" VerticalAlignment="Top" IsVisible="False"
-                  Background="#F5F8FF" BorderBrush="#D6E4FF" BorderThickness="1" CornerRadius="10" Padding="14,12">
-            <StackPanel Spacing="10">
-              <TextBlock Text="想在浏览器里自动填充密码吗？" FontWeight="SemiBold" />
-              <TextBlock Text="选择浏览器，前往对应的扩展商店安装 Keep Password。" TextWrapping="Wrap"
-                         Foreground="#6B778C" FontSize="12.5" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="accent" Content="安装 Edge 扩展" Click="OnInstallEdgeExtension" />
-                <Button Classes="accent" Content="安装 Chrome 扩展" Click="OnInstallChromeExtension" />
-              </StackPanel>
-            </StackPanel>
-          </Border>
-          <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,20,0,0">
-            <Button x:Name="FinishButton" Classes="accent" Content="完成" Click="OnFinish" />
-          </StackPanel>
-        </Grid>
       </Grid>
-    </Border>
+      <Border Grid.Row="1" Background="#F5FFFFFF" CornerRadius="28" Padding="26,22"
+              BorderBrush="White" BorderThickness="1" BoxShadow="0 5 16 0 #12203858">
+        <Panel>
+          <Grid x:Name="WelcomePage" RowDefinitions="*,Auto" RowSpacing="12">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <StackPanel>
+                <TextBlock x:Name="WelcomeTitle" Classes="heading" Text="安装 Keep Password" />
+                <TextBlock x:Name="WelcomeText" Classes="body" Margin="0,6,0,16"
+                           Text="选择安装目录和启动选项。安装会替换旧程序文件，保留保险库和缓存。" />
+                <TextBlock Text="安装目录" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,7" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBox x:Name="PathBox" />
+                  <Button Grid.Column="1" Content="浏览" Click="OnBrowse" />
+                </Grid>
+                <Border Classes="group" Margin="0,16,0,0">
+                  <StackPanel>
+                    <CheckBox x:Name="StartMenuBox" Content="创建开始菜单快捷方式" IsChecked="True" />
+                    <CheckBox x:Name="DesktopBox" Content="创建桌面快捷方式" IsChecked="True" />
+                    <Border Height="1" Background="#DEE4EE" Margin="0,4" />
+                    <CheckBox x:Name="LaunchBox" Content="安装完成后立即运行" IsChecked="True" />
+                    <CheckBox x:Name="AutostartBox" Content="开机时自动启动并最小化到托盘" IsChecked="False" />
+                  </StackPanel>
+                </Border>
+                <TextBlock x:Name="WelcomeError" TextWrapping="Wrap" Foreground="#BC303C" Margin="0,7,0,0" IsVisible="False" />
+              </StackPanel>
+            </ScrollViewer>
+            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+              <Button Classes="ghost" Content="取消" Click="OnCancel" />
+              <Button x:Name="InstallButton" Classes="accent" Content="立即安装" Click="OnStartInstall" />
+            </StackPanel>
+          </Grid>
+
+          <Grid x:Name="ProgressPage" IsVisible="False" RowDefinitions="Auto,Auto,Auto,Auto,*,38" RowSpacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="ProgressHeading" Classes="heading" Text="正在安装" />
+              <TextBlock x:Name="PercentText" Grid.Column="1" Text="0%" FontWeight="SemiBold"
+                         FontSize="21" Foreground="#225AE2" VerticalAlignment="Center" />
+            </Grid>
+            <ProgressBar x:Name="ProgressBar" Grid.Row="1" Minimum="0" Maximum="100" Height="8" CornerRadius="4"
+                         Background="#E7EDFA" Foreground="#2461EE" HorizontalAlignment="Stretch" />
+            <TextBlock x:Name="ProgressText" Grid.Row="2" Text="准备中" TextTrimming="CharacterEllipsis" Foreground="#536177" />
+            <TextBlock Grid.Row="3" Text="安装日志" FontSize="13" FontWeight="SemiBold" Margin="0,6,0,0" />
+            <Border Grid.Row="4" Classes="group" Padding="14,16,6,15" Margin="0,0,0,4">
+              <ScrollViewer x:Name="LogScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <SelectableTextBlock x:Name="LogText" FontFamily="Cascadia Mono, Consolas, monospace"
+                                     FontSize="12" LineHeight="20" Foreground="#475771" TextWrapping="Wrap" Margin="0,0,10,0" />
+              </ScrollViewer>
+            </Border>
+            <Button x:Name="ProgressNextButton" Grid.Row="5" Classes="accent" HorizontalAlignment="Right" Content="下一步"
+                    IsVisible="False" IsEnabled="False" Click="OnProgressNext" />
+          </Grid>
+
+          <Grid x:Name="FinishPage" IsVisible="False" RowDefinitions="*,Auto" RowSpacing="12">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <Border x:Name="SuccessIcon" Background="#E5F6EF" CornerRadius="17" Width="34" Height="34">
+                    <PathIcon Data="M2 10 L5 7 L9 11 L17 3 L20 6 L9 17 Z" Width="18" Height="14" Foreground="#13845D" />
+                  </Border>
+                  <TextBlock x:Name="FinishTitle" Classes="heading" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="FinishText" Classes="body" Margin="0,12,0,0" />
+                <TextBlock x:Name="FinishSummary" TextWrapping="Wrap" Foreground="#64738A" FontSize="12" Margin="0,8,0,0" IsVisible="False" />
+                <TextBlock x:Name="FinishError" TextWrapping="Wrap" Foreground="#BC303C" Margin="0,10,0,0" IsVisible="False" />
+                <Border x:Name="ExtensionPanel" Classes="group" Margin="0,22,0,0" Padding="16" IsVisible="False">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="浏览器自动填充" FontSize="16" FontWeight="SemiBold" />
+                    <TextBlock Text="选择浏览器，前往扩展商店安装 Keep Password。" Classes="body" />
+                    <Button Classes="store" Click="OnInstallEdgeExtension">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="Microsoft Edge 扩展" />
+                        <TextBlock Grid.Column="1" Text="前往商店  ↗" FontSize="13" />
+                      </Grid>
+                    </Button>
+                    <Button Classes="store" Click="OnInstallChromeExtension">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="Google Chrome 扩展" />
+                        <TextBlock Grid.Column="1" Text="前往商店  ↗" FontSize="13" />
+                      </Grid>
+                    </Button>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </ScrollViewer>
+            <Button x:Name="FinishButton" Grid.Row="1" HorizontalAlignment="Right" Classes="accent" Content="完成" Click="OnFinish" />
+          </Grid>
+        </Panel>
+      </Border>
+    </Grid>
+    <Border x:Name="DialogShade" Background="#261B2944" IsVisible="False" />
   </Panel>
 </Window>

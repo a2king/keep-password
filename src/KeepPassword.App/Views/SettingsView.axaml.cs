@@ -518,7 +518,7 @@ public partial class SettingsView : UserControl
         if (mode != MotionPreferences.CurrentMode) ApplyMotion(mode);
     }
 
-    private void SelectChoice(ComboBox choice, int index)
+    private void SelectChoice(Avalonia.Controls.Primitives.SelectingItemsControl choice, int index)
     {
         var previous = _syncingChoices;
         _syncingChoices = true;

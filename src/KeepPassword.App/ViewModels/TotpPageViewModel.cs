@@ -21,8 +21,14 @@ public sealed class TotpRowView : ViewModelBase
     public string Code
     {
         get => _code;
-        set => Set(ref _code, value);
+        set
+        {
+            if (Set(ref _code, value)) OnPropertyChanged(nameof(DisplayCode));
+        }
     }
+
+    public string DisplayCode => Code.Length is 6 or 8 && Code.All(char.IsAsciiDigit)
+        ? Code.Insert(Code.Length / 2, " ") : Code;
 
     public int Remaining
     {
@@ -72,6 +78,26 @@ public sealed class TotpPageViewModel : ViewModelBase
     public IReadOnlyList<TotpRowView> Rows { get; private set; } = [];
 
     public bool IsEmpty => Rows.Count == 0;
+    public bool NoMatches => !IsEmpty && FilteredRows.Count == 0;
+    public IReadOnlyList<TotpRowView> FilteredRows { get; private set; } = [];
+    private string _search = "";
+    public string Search
+    {
+        get => _search;
+        set
+        {
+            if (Set(ref _search, value ?? "")) Filter();
+        }
+    }
+
+    private void Filter()
+    {
+        var query = Search.Trim();
+        FilteredRows = query.Length == 0 ? Rows :
+            Rows.Where(row => row.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        OnPropertyChanged(nameof(FilteredRows));
+        OnPropertyChanged(nameof(NoMatches));
+    }
 
     public void Refresh()
     {
@@ -118,6 +144,7 @@ public sealed class TotpPageViewModel : ViewModelBase
         if (!Rows.SequenceEqual(next))
         {
             Rows = next;
+            Filter();
             OnPropertyChanged(nameof(Rows));
             OnPropertyChanged(nameof(IsEmpty));
         }

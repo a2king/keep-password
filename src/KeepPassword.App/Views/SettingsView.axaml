@@ -18,7 +18,7 @@
       <Setter Property="Background" Value="{DynamicResource Kp.Glass}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Kp.Border}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="CornerRadius" Value="19" />
       <Setter Property="Padding" Value="20,18" />
     </Style>
     <Style Selector="Border.section TextBlock.h2">
@@ -119,13 +119,13 @@
       <Setter Property="Background" Value="{DynamicResource Kp.Border}" />
     </Style>
     <Style Selector="ListBoxItem.settingsNav">
-      <Setter Property="MinHeight" Value="40" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="CornerRadius" Value="21" />
       <Setter Property="Margin" Value="0,1" />
       <Setter Property="Padding" Value="10,6" />
     </Style>
     <Style Selector="ListBoxItem.settingsNav:selected /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource Kp.SurfaceMuted}" />
+      <Setter Property="Background" Value="{DynamicResource Kp.Surface}" />
       <Setter Property="Foreground" Value="{DynamicResource Kp.Accent}" />
     </Style>
     <Style Selector="ScrollViewer.settingsScroller /template/ ScrollBar#PART_VerticalScrollBar">
@@ -138,11 +138,11 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid ColumnDefinitions="218,*">
-    <Border Grid.Column="0" BorderBrush="{DynamicResource Kp.Border}" BorderThickness="0,0,1,0" Background="{DynamicResource Kp.Glass}">
+  <Grid ColumnDefinitions="236,*">
+    <Border Grid.Column="0" Classes="glass-rail" Margin="10,10,0,18" CornerRadius="26">
       <Grid RowDefinitions="Auto,Auto,*" Margin="16,22,16,16">
         <TextBlock Text="设置" Classes="h1" FontSize="20" Margin="8,0,0,14" />
-        <TextBox Grid.Row="1" x:Name="SettingsSearchBox" Watermark="搜索设置" Margin="0,0,0,12"
+        <TextBox Grid.Row="1" x:Name="SettingsSearchBox" CornerRadius="20" Watermark="搜索设置" Margin="0,0,0,12"
                  AutomationProperties.Name="搜索设置" />
         <ListBox Grid.Row="2" x:Name="SettingsNavigation" Background="Transparent" BorderThickness="0"
                  SelectionChanged="OnCategoryChanged" AutomationProperties.Name="设置分类" />
@@ -151,7 +151,7 @@
     <ScrollViewer Grid.Column="1" x:Name="Scroller" Classes="settingsScroller" AllowAutoHide="True"
                   HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" ScrollChanged="OnSettingsScroll">
       <StackPanel Margin="28,24,28,28" MaxWidth="960" Spacing="16">
-        <TextBlock x:Name="SettingsTitle" Classes="h1" FontSize="22" />
+        <TextBlock x:Name="SettingsTitle" Classes="h1" FontSize="25" />
         <TextBlock x:Name="NoSettingsResults" Text="没有找到相关设置。" IsVisible="False" Classes="muted" />
         <StackPanel x:Name="GeneralSettings" Spacing="16" IsVisible="False">
           <Border Classes="section">
@@ -159,11 +159,68 @@
               <TextBlock Text="外观" Classes="h2" Margin="0,0,0,6" />
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
                 <TextBlock Text="界面主题" VerticalAlignment="Center" />
-                <ComboBox Grid.Column="1" x:Name="ThemeChoice" AutomationProperties.Name="界面主题" SelectionChanged="OnThemeChoiceChanged">
-              <ComboBoxItem Content="浅色" />
-              <ComboBoxItem Content="深色" />
-              <ComboBoxItem Content="跟随系统" />
-            </ComboBox>
+                <ListBox Grid.Column="1" x:Name="ThemeChoice" AutomationProperties.Name="界面主题"
+                         SelectionChanged="OnThemeChoiceChanged" AutoScrollToSelectedItem="False">
+                  <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+                  </ListBox.ItemsPanel>
+                  <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                      <Setter Property="Padding" Value="5" />
+                      <Setter Property="CornerRadius" Value="15" />
+                      <Setter Property="BorderThickness" Value="2" />
+                      <Setter Property="BorderBrush" Value="Transparent" />
+                    </Style>
+                    <Style Selector="ListBoxItem:selected">
+                      <Setter Property="BorderBrush" Value="{DynamicResource Kp.Accent}" />
+                    </Style>
+                  </ListBox.Styles>
+                  <ListBoxItem AutomationProperties.Name="浅色">
+                    <StackPanel Spacing="6">
+                      <Border Width="106" Height="60" Background="#D5E7FF" CornerRadius="10" Padding="6">
+                        <Grid ColumnDefinitions="17,6,*">
+                          <Border Background="#ECFFFFFF" CornerRadius="9" />
+                          <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                            <Border Background="#ECFFFFFF" CornerRadius="5" Height="10" />
+                            <Border Background="#ECFFFFFF" CornerRadius="5" Height="10" />
+                            <Border Background="#ECFFFFFF" CornerRadius="5" Height="10" />
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                      <TextBlock Text="浅色" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </ListBoxItem>
+                  <ListBoxItem AutomationProperties.Name="深色">
+                    <StackPanel Spacing="6">
+                      <Border Width="106" Height="60" Background="#182F51" CornerRadius="10" Padding="6">
+                        <Grid ColumnDefinitions="17,6,*">
+                          <Border Background="#667F9DBC" CornerRadius="9" />
+                          <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                            <Border Background="#667F9DBC" CornerRadius="5" Height="10" />
+                            <Border Background="#667F9DBC" CornerRadius="5" Height="10" />
+                            <Border Background="#667F9DBC" CornerRadius="5" Height="10" />
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                      <TextBlock Text="深色" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </ListBoxItem>
+                  <ListBoxItem AutomationProperties.Name="跟随系统">
+                    <StackPanel Spacing="6">
+                      <Border Width="106" Height="60" Background="#6E93CB" CornerRadius="10" Padding="6">
+                        <Grid ColumnDefinitions="17,6,*">
+                          <Border Background="#BBFFFFFF" CornerRadius="9" />
+                          <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                            <Border Background="#BBFFFFFF" CornerRadius="5" Height="10" />
+                            <Border Background="#BBFFFFFF" CornerRadius="5" Height="10" />
+                            <Border Background="#BBFFFFFF" CornerRadius="5" Height="10" />
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                      <TextBlock Text="跟随系统" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </ListBoxItem>
+                </ListBox>
               </Grid>
               <Border Classes="settingDivider" />
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
@@ -251,7 +308,8 @@
             <StackPanel>
               <TextBlock Text="自动锁定与隐私" Classes="h2" Margin="0,0,0,6" />
               <Grid x:Name="IdleLockRow" ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
-                <TextBlock Text="空闲后自动锁定" VerticalAlignment="Center" />
+                <TextBlock Text="应用内无操作后自动锁定" VerticalAlignment="Center"
+                           ToolTip.Tip="从解锁或最近一次应用内操作开始计时。最小化主窗口时立即锁定。" />
                 <ComboBox Grid.Column="1" x:Name="AutoLockWait" SelectionChanged="OnDesktopOptionChanged" />
               </Grid>
               <Border Classes="settingDivider" IsVisible="{ReflectionBinding IsVisible, ElementName=IdleLockRow}" />

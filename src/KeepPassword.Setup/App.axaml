@@ -7,26 +7,71 @@
     <Style Selector="Window">
       <Setter Property="FontFamily" Value="Inter, Segoe UI Variable, Microsoft YaHei UI, sans-serif" />
       <Setter Property="FontSize" Value="14" />
-      <Setter Property="Background" Value="#151B2B" />
+      <Setter Property="Foreground" Value="#182237" />
+      <Setter Property="Background" Value="#F3F4F7" />
+    </Style>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontSize" Value="23" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.body">
+      <Setter Property="Foreground" Value="#536177" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="LineHeight" Value="21" />
+    </Style>
+    <Style Selector="Border.group">
+      <Setter Property="Background" Value="#F4F6FA" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="16,8" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="20" />
+      <Setter Property="Padding" Value="17,6" />
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="MinWidth" Value="76" />
+      <Setter Property="Background" Value="#EEF2F9" />
+      <Setter Property="Foreground" Value="#234D9D" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.accent">
-      <Setter Property="Background" Value="#0572EC" />
+      <Setter Property="Background" Value="#2461EE" />
       <Setter Property="Foreground" Value="White" />
-      <Setter Property="Padding" Value="18,10" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="MinWidth" Value="108" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Background" Value="#174FD6" />
+    </Style>
+    <Style Selector="Button.accent:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Background" Value="#123EA9" />
     </Style>
     <Style Selector="Button.ghost">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#152033" />
-      <Setter Property="Padding" Value="12,8" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Foreground" Value="#35445B" />
+      <Setter Property="Background" Value="#F0F2F6" />
+    </Style>
+    <Style Selector="Button.store">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="13" />
     </Style>
     <Style Selector="TextBox">
       <Setter Property="MinHeight" Value="40" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Background" Value="#F4F6FA" />
+      <Setter Property="Padding" Value="14,6" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="BorderBrush" Value="#DCE2EC" />
+      <Setter Property="Background" Value="#F8F9FC" />
+    </Style>
+    <Style Selector="CheckBox">
+      <Setter Property="MinHeight" Value="37" />
+      <Setter Property="Padding" Value="8,0,0,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="#243149" />
     </Style>
   </Application.Styles>
 </Application>

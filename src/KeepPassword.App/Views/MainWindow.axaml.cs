@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -22,6 +23,7 @@ namespace KeepPassword.App.Views;
 public partial class MainWindow : Window
 {
     private const double AccountCardMinWidth = 270;
+    private const double DrawerShadowClearance = 24;
     private IDisposable? _legacyTotpSubscription;
     private Guid? _presentedDetailId;
     private VaultStore? _store;
@@ -37,7 +39,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _filterAnimation;
     private CancellationTokenSource? _detailAnimation;
     private readonly TranslateTransform _detailTranslation = new();
-    private bool _detailLayoutOpen;
+    private bool _closingDetail;
     private bool _updatingAccountColumns;
     private bool _kindFiltersExpanded;
     private bool _tagFiltersExpanded;
@@ -65,12 +67,19 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        VaultRoot.AddHandler(PointerPressedEvent, OnOutsideDetailPressed, RoutingStrategies.Tunnel);
         ApplyMacChrome();
         Activated += (_, _) => View?.RefreshRecentOrder();
         SettingsRoot.BackupCoordinator = _objectBackup;
         _objectBackup.Changed += SettingsRoot.RefreshObjectBackup;
-        _detailTranslation.X = DetailHost.Width;
+        _detailTranslation.X = DetailClosedOffset;
         DetailHost.RenderTransform = _detailTranslation;
+        DetailContent.DataContext = null;
+        ModernDetail.Header.LogoRequested += ChooseLogo;
+        LegacyHeader.LogoRequested += ChooseLogo;
+        ModernDetail.Header.ShareRequested += ShareDetail;
+        ModernDetail.AccountsControl.ShareRequested += ShareDetail;
+        LegacyHeader.ShareRequested += ShareDetail;
         ModernDetail.SaveRequested += () => OnSave(this, new RoutedEventArgs());
         ModernDetail.CloseRequested += () => OnCloseDetail(this, new RoutedEventArgs());
         ModernDetail.DeleteRequested += () => OnDelete(this, new RoutedEventArgs());
@@ -196,6 +205,7 @@ public partial class MainWindow : Window
 
     public void ShowUnlockScreen()
     {
+        _shareWindow?.Close();
         _objectBackup.Detach();
         if (_store is null || _location is null)
         {
@@ -257,7 +267,7 @@ public partial class MainWindow : Window
         UpdateAccountColumns();
         UnlockRoot.ClearSecrets();
         UnlockRoot.IsVisible = false;
-        _ = Motion.EnterAsync(VaultRoot, 6);
+        _ = EnterVaultAsync();
         if (openCloudSync)
         {
             // 创建时选了「从另一台设备同步」：直接打开设置里的云同步。
@@ -266,12 +276,49 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _detailPrepared;
+
+    private async Task EnterVaultAsync()
+    {
+        await Motion.EnterAsync(VaultRoot, 6);
+        if (_detailPrepared) return;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_detailPrepared || !ItemsPage.IsEffectivelyVisible || !IsVisible ||
+                _session?.IsUnlocked != true || View is not { HasDetail: false } view || DetailHost.IsVisible) return;
+
+            // Materialize the common templates offscreen, without selecting a vault entry.
+            _detailPrepared = true;
+            try
+            {
+                ModernDetail.IsVisible = true;
+                ModernDetail.SetEditor(view.CreateEmptyDetailPreview());
+                var size = new Size(DetailHost.Width - 2, Math.Max(1, (ItemsPage.Bounds.Height - 32) * .9 - 2));
+                ModernDetail.Measure(size);
+                ModernDetail.Arrange(new Rect(size));
+            }
+            finally
+            {
+                ModernDetail.SetEditor(null);
+                ModernDetail.IsVisible = false;
+            }
+        }, DispatcherPriority.ApplicationIdle);
+    }
+
     public event Action? QuickSearchRequested;
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (!e.Handled && _activePage == ItemsPage && View?.HasDetail == true && e.KeyModifiers == KeyModifiers.Alt
+        if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
+            _activePage == ItemsPage && View?.HasDetail == true && !ShortcutPreferences.Capturing)
+        {
+            e.Handled = true;
+            _ = CloseDetailAsync();
+            return;
+        }
+        if (!e.Handled && _activePage == ItemsPage && View?.HasDetail == true
+            && e.KeyModifiers == KeyModifiers.Alt
             && e.Key is Key.Up or Key.Down)
         {
             e.Handled = true;
@@ -375,6 +422,7 @@ public partial class MainWindow : Window
             menu.Items.Add(item);
         }
         Add("查看与编辑", () => OpenCardAsync(view, id));
+        Add("分享内容…", () => ShareAsync(entry, null));
         void Action(string text, OrganizationAction operation) => Add(text, () => ManageAsync(operation, id));
         if (entry.Accounts.Count > 1) Action("设置默认账号", OrganizationAction.DefaultAccount);
         if (entry.Accounts.Any(a => a.PasswordHistory.Count > 0)) Action("密码历史", OrganizationAction.RestorePassword);
@@ -429,25 +477,65 @@ public partial class MainWindow : Window
         }
     }
 
+    private ShareWindow? _shareWindow;
+
+    private async void ShareDetail()
+    {
+        if (View is not { HasDetail: true } view || _closingDetail) return;
+        await ShareAsync(view.BuildEntry(), ModernDetail.IsVisible ? ModernDetail.CurrentAccountId : null);
+    }
+
+    private async Task ShareAsync(VaultEntry entry, Guid? current)
+    {
+        if (_shareWindow != null || View is not { } view || _session?.IsUnlocked != true) return;
+        var dialog = new ShareWindow(entry, current, async text =>
+        {
+            if (View != view || _session?.IsUnlocked != true) return false;
+            if (!await ClipboardService.CopyShareAsync(this, text)) return false;
+            if (View == view) view.Status = "已复制分享内容。";
+            return true;
+        });
+        _shareWindow = dialog;
+        try { await dialog.ShowDialog(this); }
+        finally { _shareWindow = null; }
+    }
+
+    private LogoPickerWindow? _logoPicker;
+
+    private async void ChooseLogo()
+    {
+        if (_logoPicker != null || View is not { HasDetail: true } view || _closingDetail) return;
+        var id = view.DetailId;
+        var picker = new LogoPickerWindow(view.LogoValue, view.AutomaticLogo, view.KindBadge);
+        _logoPicker = picker;
+        try
+        {
+            var result = await picker.ShowDialog<string?>(this);
+            if (result != null && _session?.IsUnlocked == true && View == view && view.DetailId == id)
+                view.SetLogo(result);
+        }
+        finally { _logoPicker = null; }
+    }
+
     private async void OnCloseDetail(object? sender, RoutedEventArgs e) => await CloseDetailAsync();
 
-    private async void OnListBlankPressed(object? sender, PointerPressedEventArgs e)
+    private async void OnOutsideDetailPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.Source is Visual source && source.GetVisualAncestors().Prepend(source)
-            .Any(visual => visual is Button or TextBox or ComboBox or ScrollBar))
-        {
-            return;
-        }
+        if (_activePage != ItemsPage || !DetailHost.IsVisible ||
+            e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
+            e.Source is not Visual source || source.GetVisualRoot() != this) return;
 
-        if (View is { HasDetail: true } && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-        {
-            await CloseDetailAsync();
-        }
+        // Intercept before background controls act, but never delay the vault lock.
+        if (source.GetVisualAncestors().Prepend(source)
+            .Any(control => control == DetailHost || control == VaultLockButton)) return;
+
+        e.Handled = true;
+        await CloseDetailAsync();
     }
 
     private async Task CloseDetailAsync()
     {
-        if (View is not { HasDetail: true } view)
+        if (_closingDetail || View is not { HasDetail: true } view)
         {
             return;
         }
@@ -1132,7 +1220,7 @@ public partial class MainWindow : Window
         }
         else if (e.PropertyName == nameof(MainViewModel.EntryRows) && !_updatingAccountColumns)
         {
-            _ = RefreshListAsync();
+            if (!DetailHost.IsVisible) _ = RefreshListAsync();
         }
         else if (e.PropertyName == nameof(MainViewModel.Status))
         {
@@ -1145,7 +1233,7 @@ public partial class MainWindow : Window
         }
 
         if (e.PropertyName is nameof(MainViewModel.Favorite) or nameof(MainViewModel.SpaceChoices) or nameof(MainViewModel.KindName)
-            or nameof(MainViewModel.SelectedProtocol) or nameof(MainViewModel.SelectedDriver) or nameof(MainViewModel.DetailId))
+            or nameof(MainViewModel.SelectedProtocol) or nameof(MainViewModel.SelectedDriver) or nameof(MainViewModel.DetailLogo) or nameof(MainViewModel.DetailId))
         {
             UpdateLegacyHeader();
         }
@@ -1154,7 +1242,7 @@ public partial class MainWindow : Window
     /// <summary>旧编辑器的头部与新版详情同一套内容：类型图标、类型标签、空间副标题、收藏。</summary>
     private void UpdateLegacyHeader()
     {
-        if (View is { HasDetail: true } view && !ModernDetail.IsVisible)
+        if (View is { HasDetail: true } view && !UsesModernDetail(view))
         {
             DetailHeaderContent.Apply(LegacyHeader, view);
         }
@@ -1168,7 +1256,7 @@ public partial class MainWindow : Window
     private void UpdateLegacyFooter()
     {
         var view = View;
-        var open = view is { HasDetail: true };
+        var open = view is { HasDetail: true } && !UsesModernDetail(view);
         var isNew = open && view!.IsNewItem;
         var changed = open && (isNew || view!.IsDirty);
         LegacyFooter.IsNew = isNew;
@@ -1200,25 +1288,28 @@ public partial class MainWindow : Window
     {
         var revision = ++_detailRevision;
         // A cancelled discard prompt should leave the current entry fully open, even after a reversal.
-        if (View?.HasDetail == true)
+        if (_closingDetail && View?.HasDetail == true)
         {
             _ = AnimateDetailAsync(open: true);
         }
         return revision;
     }
 
+    private static bool UsesModernDetail(MainViewModel? view) => view is
+        { HasDetail: true, Kind: VaultItemKind.Login or VaultItemKind.Server or VaultItemKind.Database };
+
     private void SynchronizeDetailView()
     {
         var view = View;
-        var modern = view is { HasDetail: true }
-            && view.Kind is VaultItemKind.Login or VaultItemKind.Server or VaultItemKind.Database;
+        var modern = UsesModernDetail(view);
         var reset = _presentedDetailId != view?.DetailId;
         ModernDetail.IsVisible = modern;
         DetailContent.IsVisible = !modern;
         // 隐藏的旧模板解除绑定，避免同一个字段同时维护两份输入框。
         DetailContent.DataContext = modern ? null : view;
-        ModernDetail.SetEditor(modern ? view : null);
-        if (modern) ModernDetail.Refresh(resetState: reset);
+        _detailPrepared = true;
+        if (modern && ModernDetail.IsBoundTo(view!)) ModernDetail.Refresh(resetState: reset);
+        else ModernDetail.SetEditor(modern ? view : null);
         _presentedDetailId = view?.DetailId;
         UpdateLegacyTotpSubscription();
         UpdateLegacyHeader();
@@ -1247,22 +1338,43 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Keep the list header compact while the detail drawer is open. The
-        // user can still expand filters again after closing the drawer.
-        if (_kindFiltersExpanded || _tagFiltersExpanded)
-        {
-            ResetFilterExpansion();
-        }
-
+        var switching = DetailHost.IsVisible && _presentedDetailId != View.DetailId;
         SynchronizeDetailView();
-        var alreadyVisible = DetailHost.IsVisible;
-        _ = AnimateDetailAsync(open: true);
-        if (alreadyVisible && !ModernDetail.IsVisible)
+        if (!DetailHost.IsVisible || _closingDetail) _ = AnimateDetailAsync(open: true);
+        if (switching)
         {
-            // Switching entries should never displace the header, fields or action buttons.
-            _ = Motion.FadeAsync(DetailScroller);
+            // Keep the entire reading surface opaque, even when cycling rapidly.
+            var header = ModernDetail.IsVisible ? ModernDetail.Header : LegacyHeader;
+            if (header.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "PART_TitleButton") is { } title)
+                _ = Motion.FadeAsync(title);
         }
     }
+
+    private void OnTagDotChanged(object? sender, EventArgs e)
+    {
+        if (sender is Ellipse { DataContext: FilterItemView filter } dot)
+            dot.Bind(Shape.FillProperty, dot.GetResourceObservable($"Tag.{TagChip.ColorIndex(filter.Name)}.Fg"));
+    }
+
+    private readonly BlurEffect _drawerBlur = new();
+
+    private void UpdateDrawerBackdrop()
+    {
+        var progress = Math.Clamp(1 - _detailTranslation.X / DetailClosedOffset, 0, 1);
+        DetailScrim.Opacity = progress;
+        // Avoid invalidating the entire card surface for imperceptible subpixel changes.
+        var radius = Math.Round(progress * 10) / 4;
+        if (_drawerBlur.Radius != radius) _drawerBlur.Radius = radius;
+    }
+
+    private void ClearDrawerBackdrop()
+    {
+        EntryList.Effect = null;
+        DetailScrim.IsVisible = false;
+        DetailScrim.Opacity = 0;
+    }
+
+    private double DetailClosedOffset => DetailHost.Width + DetailHost.Margin.Right + DrawerShadowClearance;
 
     private async Task<bool> AnimateDetailAsync(bool open)
     {
@@ -1270,7 +1382,8 @@ public partial class MainWindow : Window
         _filterAnimation?.Cancel();
         Motion.Reset(AccountScroller);
 
-        var target = open ? 0 : DetailHost.Width;
+        _closingDetail = !open;
+        var target = open ? 0 : DetailClosedOffset;
         var play = Motion.IsEnabled && ItemsPage.IsEffectivelyVisible;
         // A visible closing drawer must still shield the cards behind it from pointer input.
         DetailHost.IsHitTestVisible = true;
@@ -1278,30 +1391,26 @@ public partial class MainWindow : Window
         if (open)
         {
             DetailHost.IsVisible = true;
+            UpdateDrawerBackdrop();
+            EntryList.Effect = _drawerBlur;
+            DetailScrim.IsVisible = true;
         }
 
         using var cancellation = new CancellationTokenSource();
         _detailAnimation = cancellation;
         try
         {
-            if (_detailLayoutOpen != open)
-            {
-                // Hide the single reflow. Never animate the width of WrapPanel or the card list.
-                await FadeItemsAsync(0, play ? 60 : 0, cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested();
-                ApplyDetailLayout(open);
-            }
-
-            // Start the clock after the one-time template/layout work, so it cannot consume the slide.
             var start = _detailTranslation.X;
             var distance = Math.Abs(target - start);
+            var transitionMilliseconds = open ? 280 : 230;
             var duration = play && distance > 0.5
-                ? TimeSpan.FromMilliseconds(Math.Clamp(260 * distance / DetailHost.Width, 90, 260))
+                ? TimeSpan.FromMilliseconds(Math.Clamp(transitionMilliseconds * distance / DetailClosedOffset, 75, transitionMilliseconds))
                 : TimeSpan.Zero;
-            await Task.WhenAll(
-                Tween.RunAsync(duration, t => _detailTranslation.X = start + (target - start) * t,
-                    Tween.CubicOut, cancellation.Token),
-                FadeItemsAsync(1, play ? 140 : 0, cancellation.Token));
+            await Tween.RunAsync(duration, t =>
+            {
+                _detailTranslation.X = start + (target - start) * t;
+                UpdateDrawerBackdrop();
+            }, Tween.CubicOut, cancellation.Token, frameSource: this);
             if (cancellation.IsCancellationRequested || !ReferenceEquals(_detailAnimation, cancellation))
             {
                 return false;
@@ -1310,6 +1419,7 @@ public partial class MainWindow : Window
             _detailTranslation.X = target;
             DetailHost.IsVisible = open;
             DetailHost.IsHitTestVisible = open;
+            if (!open) ClearDrawerBackdrop();
             return true;
         }
         catch (OperationCanceledException)
@@ -1325,72 +1435,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private Task FadeItemsAsync(double target, int milliseconds, CancellationToken token)
-    {
-        var start = ItemsListPane.Opacity;
-        return Tween.RunAsync(TimeSpan.FromMilliseconds(milliseconds * Math.Abs(target - start)),
-            t => ItemsListPane.Opacity = start + (target - start) * t, Tween.CubicOut, token);
-    }
-
-    private void ApplyDetailLayout(bool open)
-    {
-        var anchor = CaptureListAnchor();
-        _detailLayoutOpen = open;
-        ItemsListPane.Margin = new Thickness(20, 44, 20 + (open ? DetailHost.Width : 0), 12);
-        ItemsPage.UpdateLayout();
-
-        if (anchor is not { } position || View is not { } view)
-        {
-            return;
-        }
-
-        var rowIndex = -1;
-        for (var index = 0; index < view.EntryRows.Count; index++)
-        {
-            if (view.EntryRows[index].Items.Any(item => item.Id == position.Id))
-            {
-                rowIndex = index;
-                break;
-            }
-        }
-        if (rowIndex < 0)
-        {
-            return;
-        }
-
-        // A pixel offset represents different records after a column change. Keep the visible ID.
-        AccountItems.ScrollIntoView(rowIndex);
-        ItemsPage.UpdateLayout();
-        var card = AccountScroller.GetVisualDescendants().OfType<Button>()
-            .FirstOrDefault(button => button.Classes.Contains("account-card") && button.Tag is Guid id && id == position.Id);
-        if (card?.TranslatePoint(default, AccountScroller) is { } point)
-        {
-            var maximum = Math.Max(0, AccountScroller.Extent.Height - AccountScroller.Viewport.Height);
-            var offset = Math.Clamp(AccountScroller.Offset.Y + point.Y - position.Top, 0, maximum);
-            AccountScroller.Offset = new Vector(AccountScroller.Offset.X, offset);
-            ItemsPage.UpdateLayout();
-        }
-    }
-
-    private (Guid Id, double Top)? CaptureListAnchor()
-    {
-        (Guid Id, double Top)? anchor = null;
-        foreach (var card in AccountScroller.GetVisualDescendants().OfType<Button>())
-        {
-            if (!card.Classes.Contains("account-card") || card.Tag is not Guid id
-                || card.TranslatePoint(default, AccountScroller) is not { } point
-                || point.Y + card.Bounds.Height <= 0 || point.Y >= AccountScroller.Viewport.Height)
-            {
-                continue;
-            }
-            if (anchor is null || point.Y < anchor.Value.Top)
-            {
-                anchor = (id, point.Y);
-            }
-        }
-        return anchor;
-    }
-
     private void CancelDetailAnimation()
     {
         var cancellation = _detailAnimation;
@@ -1400,20 +1444,22 @@ public partial class MainWindow : Window
 
     private void ResetDetail()
     {
+        _shareWindow?.Close();
+        _logoPicker?.Close();
         CancelDetailAnimation();
         ModernDetail.SetEditor(null);
         ModernDetail.IsVisible = false;
         DetailContent.DataContext = null;
+        LegacyHeader.Logo = null;
+        LegacyHeader.Badge = "";
         _presentedDetailId = null;
         _legacyTotpSubscription?.Dispose();
         _legacyTotpSubscription = null;
         DetailHost.IsVisible = false;
-        _detailTranslation.X = DetailHost.Width;
+        _detailTranslation.X = DetailClosedOffset;
         DetailHost.IsHitTestVisible = false;
         DetailPanel.IsHitTestVisible = true;
-        _detailLayoutOpen = false;
-        ItemsListPane.Margin = new Thickness(20, 44, 20, 12);
-        ItemsListPane.Opacity = 1;
+        ClearDrawerBackdrop();
         Motion.ResetTree(DetailPanel);
     }
 

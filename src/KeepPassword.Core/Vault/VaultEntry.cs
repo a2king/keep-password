@@ -2,6 +2,8 @@ namespace KeepPassword.Core.Vault;
 
 public sealed class VaultEntry
 {
+    public const string LogoField = "kp.logo";
+
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public VaultItemKind Kind { get; set; } = VaultItemKind.Login;

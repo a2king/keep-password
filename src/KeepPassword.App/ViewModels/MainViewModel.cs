@@ -134,6 +134,9 @@ public sealed class MainViewModel : ViewModelBase
     private SshKeyInspection _sshInspection = new(null, null);
 
     public MainViewModel(VaultSession session, bool platformAutofillSupported)
+        : this(session, platformAutofillSupported, initializeGrid: true) { }
+
+    private MainViewModel(VaultSession session, bool platformAutofillSupported, bool initializeGrid)
     {
         _session = session;
         CustomFields.CollectionChanged += (_, _) =>
@@ -144,7 +147,14 @@ public sealed class MainViewModel : ViewModelBase
         Nodes.CollectionChanged += (_, _) => NotifyDetailEdited();
         Accounts.CollectionChanged += (_, _) => OnAccountsChanged();
         PlatformAutofillSupported = platformAutofillSupported;
-        Refresh();
+        if (initializeGrid) Refresh();
+    }
+
+    internal MainViewModel CreateEmptyDetailPreview()
+    {
+        var preview = new MainViewModel(_session, PlatformAutofillSupported, initializeGrid: false);
+        preview.Apply(new VaultEntry { Kind = VaultItemKind.Login });
+        return preview;
     }
 
     public string Account => _session.Account;
@@ -274,7 +284,19 @@ public sealed class MainViewModel : ViewModelBase
 
     public string KindName => VaultItemKinds.DisplayName(_draft.Kind);
 
-    public string KindBadge => VaultItemKinds.Badge(_draft.Kind);
+    internal string LogoValue => _draft.Field(LogoCatalog.Key);
+    internal IImage? AutomaticLogo => EntryIcons.AutomaticLogo(_draft);
+
+    internal void SetLogo(string value)
+    {
+        if (!HasDetail || LogoValue == value) return;
+        _draft.SetField(LogoCatalog.Key, value);
+        OnPropertyChanged(nameof(DetailLogo));
+        NotifyDetailEdited();
+    }
+
+    internal IImage? DetailLogo => EntryIcons.Logo(_draft);
+    public string KindBadge => EntryIcons.Badge(_draft);
 
     public string Name
     {
@@ -1274,7 +1296,7 @@ public sealed class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasSshWarning));
     }
 
-    private VaultEntry BuildEntry()
+    internal VaultEntry BuildEntry()
     {
         var entry = _draft.Clone();
         entry.Name = Name.Trim();

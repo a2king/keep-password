@@ -26,6 +26,7 @@ public sealed class AccountSection : ContentControl
     private Grid? _tabStrip;
     private MenuFlyout? _menu;
     public event Action? AddRequested;
+    public event Action? ShareRequested;
     public event Action<AccountEditorView, int>? MoveRequested;
     public event Action<AccountEditorView>? RemoveRequested;
     public event Action<AccountEditorView>? AccountSelected;
@@ -60,7 +61,9 @@ public sealed class AccountSection : ContentControl
             var item = new MenuItem { Header = "删除当前账号…" };
             item.Click += (_, _) => { if (_selected is not null) RemoveRequested?.Invoke(_selected); };
             _menu?.Hide();
-            _menu = new MenuFlyout { Items = { left, right, new Separator(), item } };
+            var share = new MenuItem { Header = "分享当前账号…" };
+            share.Click += (_, _) => ShareRequested?.Invoke();
+            _menu = new MenuFlyout { Items = { left, right, share, new Separator(), item } };
             _menu.Opening += (_, _) =>
             {
                 var index = _tabs?.SelectedIndex ?? -1;

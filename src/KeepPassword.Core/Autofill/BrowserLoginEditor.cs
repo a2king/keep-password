@@ -5,6 +5,22 @@ namespace KeepPassword.Core.Autofill;
 
 public static class BrowserLoginEditor
 {
+    public static AutofillResponse SaveIcon(VaultSession session, AutofillRequest request, string normalizedIcon)
+    {
+        if (!session.IsUnlocked) return AutofillResponse.Locked();
+        if (request.Operation != "browser-icon" || request.Origin != AutofillOrigin.Browser ||
+            BrowserAddress.Parse(request.Url) is null || request.AccountId is null ||
+            !normalizedIcon.StartsWith("png:", StringComparison.Ordinal) || normalizedIcon.Length > VaultItemRules.MaxValueLength)
+            return AutofillResponse.Error("图标或网站无效。");
+
+        var entry = session.Entries.FirstOrDefault(item => item.Id == request.EntryId && item.Kind == VaultItemKind.Login);
+        if (entry == null || !AutofillMatcher.Match([entry], request).Any(c => c.AccountId == request.AccountId))
+            return AutofillResponse.Error("账号或网站已变化，请重新选择。");
+        if (entry.Field(VaultEntry.LogoField) == normalizedIcon) return new AutofillResponse { Type = "unchanged" };
+        entry.SetField(VaultEntry.LogoField, normalizedIcon);
+        return Persist(session, entry);
+    }
+
     public static AutofillResponse Save(VaultSession session, AutofillRequest request)
     {
         if (!session.IsUnlocked) return AutofillResponse.Locked();
@@ -47,6 +63,11 @@ public static class BrowserLoginEditor
             entry.SetField(FieldKeys.BrowserMatch, "来源");
         }
 
+        return Persist(session, entry);
+    }
+
+    private static AutofillResponse Persist(VaultSession session, VaultEntry entry)
+    {
         try
         {
             session.SaveBrowserLogin(entry);

@@ -8,6 +8,39 @@ namespace KeepPassword.Core.Tests;
 public sealed class BrowserWorkflowTests
 {
     [Fact]
+    public void IconImportRequiresMatchingAccountAndOnlyChangesTheLogo()
+    {
+        var path = TestVault.NewPath();
+        using var session = TestVault.CreateUnlocked(path);
+        var entry = new VaultEntry { Name = "Portal", Url = "https://portal.example.org", Accounts =
+            [new VaultAccount { Username = "person", Password = "test-password" }] };
+        session.Upsert(entry);
+        session.Save();
+        AutofillRequest Request(string url, Guid account)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(new { type = "browser-icon", url,
+                entryId = entry.Id, accountId = account, iconPng = "image" });
+            Assert.True(AutofillProtocol.TryParseDiscover(json, out var request));
+            Assert.Equal("image", request.IconPng);
+            return request;
+        }
+        var id = entry.Accounts[0].Id;
+        const string logo = "png:example";
+        var matched = Request(entry.Url, id);
+        Assert.Equal("error", BrowserLoginEditor.SaveIcon(session, Request("https://other.test", id), logo).Type);
+        Assert.Equal("error", BrowserLoginEditor.SaveIcon(session, Request(entry.Url, Guid.NewGuid()), logo).Type);
+        Assert.Equal("saved", BrowserLoginEditor.SaveIcon(session, matched, logo).Type);
+        Assert.Equal("unchanged", BrowserLoginEditor.SaveIcon(session, matched, logo).Type);
+        session.Lock();
+        Assert.Equal("locked", BrowserLoginEditor.SaveIcon(session, matched, logo).Type);
+        using var reopened = TestVault.Store().UnlockWithShortKey(path, "short-key");
+        var saved = Assert.Single(reopened.Entries);
+        Assert.Equal(logo, saved.Field(VaultEntry.LogoField));
+        Assert.Equal("test-password", saved.Accounts[0].Password);
+        Assert.Empty(saved.Accounts[0].PasswordHistory);
+    }
+
+    [Fact]
     public void BrowserSpaces_ListsEmptySpacesAndReusesExistingNames()
     {
         Assert.True(AutofillProtocol.TryParseDiscover("""{"type":"browser-spaces"}""", out var request));

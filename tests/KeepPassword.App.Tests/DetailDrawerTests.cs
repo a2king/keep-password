@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -16,19 +17,82 @@ namespace KeepPassword.App.Tests;
 
 public class DetailDrawerTests
 {
+    [AvaloniaFact]
+    public async Task ShareUsesSelectedAccountAndClosesOnLock()
+    {
+        using var f = await DrawerFixture.CreateAsync(customizeEntries: (first, _) =>
+        {
+            first.Accounts = [new() { Username = "alpha", Password = "test-a" }, new() { Username = "beta", Password = "test-b" }];
+        });
+        f.ClickEntry(f.First.Id);
+        await f.WaitUntilAsync(() => f.IsOpen);
+        f.Modern!.AccountsControl.GetVisualDescendants().OfType<KeepPassword.App.Controls.SegmentedControl>().Single().SelectedIndex = 1;
+        f.Modern.Header.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "PART_Share")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var dialog = Assert.IsType<ShareWindow>(Assert.Single(f.Window.OwnedWindows));
+        var preview = dialog.FindControl<TextBox>("Preview")!;
+        Assert.Contains("beta", preview.Text);
+        Assert.DoesNotContain("alpha", preview.Text);
+        f.Window.ShowUnlockScreen();
+        Assert.False(dialog.IsVisible);
+        Assert.Empty(preview.Text!);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(VaultItemKind.Server, "ssh")]
+    [InlineData(VaultItemKind.Server, "sftp")]
+    [InlineData(VaultItemKind.Database, "redis")]
+    [InlineData(VaultItemKind.Login, "https://account.microsoft.com")]
+    [InlineData(VaultItemKind.Login, "https://sso.cnipa.gov.cn/am/")]
+    public async Task DrawerUsesCardArtworkAndClearsItWhenClosed(VaultItemKind kind, string value)
+    {
+        using var fixture = await DrawerFixture.CreateAsync(customizeEntries: (first, _) =>
+        {
+            first.Kind = kind;
+            if (kind == VaultItemKind.Login) first.Url = value;
+            else
+            {
+                first.SetField(FieldKeys.Host, "server.example");
+                first.SetField(kind == VaultItemKind.Server ? FieldKeys.Protocol : FieldKeys.Driver, value);
+            }
+        });
+        var card = fixture.Window.View!.Entries.Single(e => e.Id == fixture.First.Id);
+        fixture.ClickEntry(fixture.First.Id);
+        await fixture.WaitUntilAsync(() => fixture.IsOpen);
+        var header = fixture.Modern!.Header;
+        var image = header.GetVisualDescendants().OfType<Image>().Single(i => i.Name == "PART_Logo");
+        var badge = header.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "PART_Badge");
+        Assert.Same(card.Logo, image.Source);
+        Assert.Equal(card.HasLogo ? "" : card.KindBadge, badge.Text);
+        if (value.Contains("cnipa")) Assert.Equal("CN", badge.Text);
+        else Assert.NotNull(image.Source);
+
+        fixture.ClickClose();
+        await fixture.WaitUntilAsync(() => fixture.IsClosed);
+        Assert.Null(header.Logo);
+        Assert.Empty(header.Badge);
+    }
+
     [AvaloniaTheory]
     [InlineData(1040, 600)]
     [InlineData(1360, 800)]
     [InlineData(1920, 1080)]
     public async Task ExpandedFiltersKeepAccountListAndLockButtonAccessible(int width, int height)
     {
-        using var fixture = await DrawerFixture.CreateAsync(60, 42);
+        using var fixture = await DrawerFixture.CreateAsync(120, 100);
         var window = fixture.Window;
         window.Width = width;
         window.Height = height;
         await fixture.WaitUntilAsync(() => window.ClientSize == new Size(width, height));
         fixture.ClickEntry(fixture.First.Id);
         await fixture.WaitUntilAsync(() => fixture.IsOpen);
+        var page = window.FindControl<Grid>("ItemsPage")!;
+        var gap = (page.Bounds.Height - 32) * 0.05;
+        Assert.True(fixture.Scrim.IsVisible);
+        Assert.InRange(fixture.Host.Bounds.Top - 32, gap - 1, gap + 1);
+        Assert.InRange(page.Bounds.Height - fixture.Host.Bounds.Bottom, gap - 1, gap + 1);
+        Assert.InRange(page.Bounds.Width - fixture.Host.Bounds.Right, 11, 13);
+        Assert.True(fixture.Scroller.Bounds.Height > 160);
         var button = window.FindControl<Button>("VaultLockButton")!;
         var bottom = button.TranslatePoint(new Point(0, button.Bounds.Height), window)!.Value.Y;
         Assert.True(bottom <= height, $"Lock button bottom {bottom} exceeds height {height}");
@@ -103,9 +167,31 @@ public class DetailDrawerTests
     }
 
     [AvaloniaFact]
+    public async Task PreparingDrawerLeavesGridAndEditorIdle()
+    {
+        using var fixture = await DrawerFixture.CreateAsync(20, 5);
+        var editor = fixture.Modern!;
+        await fixture.WaitUntilAsync(() => editor.Header.GetVisualDescendants().OfType<Button>()
+            .Any(b => b.Name == "PART_CloseButton"));
+        Assert.True(fixture.IsClosed);
+        Assert.False(editor.IsVisible);
+        Assert.False(editor.IsBoundTo(fixture.Window.View!));
+        Assert.False(fixture.Window.View!.HasDetail);
+        Assert.False(fixture.Window.View.IsDirty);
+        Assert.Empty(editor.Header.Title);
+        Assert.Null(fixture.EntryList.Effect);
+        fixture.ClickEntry(fixture.First.Id);
+        await fixture.WaitUntilAsync(() => fixture.IsOpen);
+        Assert.Equal(fixture.First.Name, editor.Header.Title);
+        Assert.Equal(2.5, Assert.IsType<Avalonia.Media.BlurEffect>(fixture.EntryList.Effect).Radius);
+    }
+
+    [AvaloniaFact]
     public async Task EntryAndCloseButtons_SlideFixedWidthDrawerInBothDirections()
     {
         using var fixture = await DrawerFixture.CreateAsync();
+        fixture.Window.Width = 1040;
+        await fixture.WaitUntilAsync(() => fixture.Window.ClientSize.Width == 1040);
         var listWidthBefore = fixture.List.Bounds.Width;
 
         fixture.ClickEntry(fixture.First.Id);
@@ -114,12 +200,16 @@ public class DetailDrawerTests
         Assert.InRange(opening, 0.01, fixture.Panel.Width - 0.01);
         Assert.Equal(480, fixture.Host.Bounds.Width, precision: 1);
         Assert.Equal(480, fixture.Panel.Bounds.Width, precision: 1);
-        Assert.True(fixture.Host.ClipToBounds);
+        Assert.True(fixture.Window.FindControl<Grid>("ItemsPage")!.ClipToBounds);
         await fixture.WaitUntilAsync(() => fixture.IsOpen);
-        Assert.True(fixture.List.Bounds.Width < listWidthBefore);
+        Assert.Equal(listWidthBefore, fixture.List.Bounds.Width, precision: 1);
+        Assert.True(Assert.IsType<Avalonia.Media.BlurEffect>(fixture.EntryList.Effect).Radius > 0);
         Assert.True(fixture.Window.View!.HasDetail);
 
-        fixture.ClickClose();
+        var scrimPoint = Assert.IsType<Point>(fixture.Scrim.TranslatePoint(new Point(40, 240), fixture.Window));
+        Assert.NotSame(fixture.Scrim, fixture.Window.InputHitTest(scrimPoint));
+        fixture.Window.MouseDown(scrimPoint, MouseButton.Left);
+        fixture.Window.MouseUp(scrimPoint, MouseButton.Left);
         var closing = await fixture.IntermediateFrameAsync(opening: false);
 
         Assert.InRange(closing, 0.01, fixture.Panel.Width - 0.01);
@@ -128,12 +218,76 @@ public class DetailDrawerTests
         Assert.Equal(480, fixture.Panel.Bounds.Width, precision: 1);
         await fixture.WaitUntilAsync(() => fixture.IsClosed);
         Assert.False(fixture.Window.View.HasDetail);
+        Assert.Null(fixture.EntryList.Effect);
         Assert.Equal(480, fixture.Host.Width);
         Assert.Equal(listWidthBefore, fixture.List.Bounds.Width, precision: 1);
     }
 
     [AvaloniaFact]
-    public async Task ManyEntriesAndTags_ReflowColumnsOnceWhileFiltersStayCollapsed()
+    public async Task OutsideClickDismissesBeforeAnotherCardCanOpen()
+    {
+        using var fixture = await DrawerFixture.CreateAsync(100);
+        var rows = fixture.Window.View!.EntryRows;
+        fixture.ClickEntry(fixture.First.Id);
+        await fixture.IntermediateFrameAsync(true);
+        await fixture.WaitUntilAsync(() => fixture.IsOpen);
+        Assert.True(fixture.List.IsHitTestVisible);
+        Assert.Null(fixture.List.Clip);
+        var button = fixture.List.GetVisualDescendants().OfType<Button>()
+            .Single(b => b.Classes.Contains("account-card") && b.Tag is Guid id && id == fixture.Second.Id);
+        var point = button.TranslatePoint(new Point(40, 20), fixture.Window)!.Value;
+        var hit = fixture.Window.InputHitTest(point) as Visual;
+        Assert.True(hit == button || hit?.GetVisualAncestors().Contains(button) == true,
+            $"Hit {hit} at {point}, expected {button.Bounds}");
+        fixture.Window.MouseDown(point, MouseButton.Left);
+        fixture.Window.MouseUp(point, MouseButton.Left);
+        Assert.Equal(fixture.First.Id, fixture.Window.View.DetailId);
+        await fixture.WaitUntilAsync(() => fixture.IsClosed);
+        Assert.False(fixture.Window.View.HasDetail);
+        Assert.Same(rows, fixture.Window.View.EntryRows);
+
+        fixture.Window.MouseDown(point, MouseButton.Left);
+        fixture.Window.MouseUp(point, MouseButton.Left);
+        await fixture.WaitUntilAsync(() => fixture.IsOpen && fixture.Window.View.DetailId == fixture.Second.Id);
+        Assert.Equal(1, fixture.Scroller.Opacity);
+        fixture.Window.Width = 1040;
+        await fixture.WaitUntilAsync(() => fixture.Window.ClientSize.Width == 1040);
+        Assert.True(fixture.IsOpen);
+        Assert.Null(fixture.List.Clip);
+        fixture.Window.Width = 1360;
+        await fixture.WaitUntilAsync(() => fixture.Window.ClientSize.Width == 1360);
+        Assert.True(fixture.IsOpen);
+        Assert.Equal(fixture.Second.Id, fixture.Window.View.DetailId);
+        fixture.ClickClose();
+        await fixture.WaitUntilAsync(() => fixture.IsClosed);
+        Assert.Null(fixture.List.Clip);
+        Assert.True(fixture.List.IsHitTestVisible);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("SearchBox")]
+    [InlineData("NewItemButton")]
+    [InlineData("NavGenerator")]
+    [InlineData("TagFiltersList")]
+    public async Task OutsideControlsDismissDrawerWithoutActivating(string name)
+    {
+        using var fixture = await DrawerFixture.CreateAsync(12, 5);
+        fixture.ClickEntry(fixture.First.Id);
+        await fixture.WaitUntilAsync(() => fixture.IsOpen);
+        var target = fixture.Window.FindControl<Control>(name)!;
+        var point = target.TranslatePoint(new Point(20, 18), fixture.Window)!.Value;
+        var clicks = 0;
+        target.AddHandler(Button.ClickEvent, (_, _) => clicks++, RoutingStrategies.Bubble, true);
+        fixture.Window.MouseDown(point, MouseButton.Left);
+        fixture.Window.MouseUp(point, MouseButton.Left);
+        await fixture.WaitUntilAsync(() => fixture.IsClosed);
+        Assert.Equal(0, clicks);
+        Assert.True(fixture.List.IsEffectivelyVisible);
+        Assert.False(target.IsKeyboardFocusWithin);
+    }
+
+    [AvaloniaFact]
+    public async Task ManyEntriesAndTags_KeepListLayoutAndOpacityStableThroughDrawerMotion()
     {
         using var fixture = await DrawerFixture.CreateAsync(entryCount: 197, tagCount: 17);
         Assert.Equal(197, fixture.Window.View!.Entries.Count);
@@ -143,23 +297,25 @@ public class DetailDrawerTests
         var opening = await fixture.ObserveReflowAsync(
             () => fixture.ClickEntry(fixture.First.Id), () => fixture.IsOpen);
 
-        Assert.Equal(1, opening.RowRebuilds);
+        Assert.Equal(0, opening.RowRebuilds);
         Assert.Equal(0, CountChanges(opening.TagHeights));
-        Assert.Equal(1, CountChanges(opening.ListWidths));
+        Assert.Equal(0, CountChanges(opening.ListWidths));
+        Assert.All(opening.ListOpacities, opacity => Assert.Equal(1, opacity));
         Assert.All(opening.TagHeights, height => Assert.Equal(48, height));
         Assert.All(opening.DrawerWidths, width => Assert.Equal(480, width, precision: 1));
 
         var closing = await fixture.ObserveReflowAsync(fixture.ClickClose, () => fixture.IsClosed);
 
-        Assert.Equal(1, closing.RowRebuilds);
+        Assert.Equal(0, closing.RowRebuilds);
         Assert.Equal(0, CountChanges(closing.TagHeights));
-        Assert.Equal(1, CountChanges(closing.ListWidths));
+        Assert.Equal(0, CountChanges(closing.ListWidths));
+        Assert.All(closing.ListOpacities, opacity => Assert.Equal(1, opacity));
         Assert.All(closing.TagHeights, height => Assert.Equal(48, height));
         Assert.All(closing.DrawerWidths, width => Assert.Equal(480, width, precision: 1));
     }
 
     [AvaloniaFact]
-    public async Task FilterIcons_ExpandIndependentlyAndReturnToOneRowWhenOpeningDetail()
+    public async Task FilterIcons_ExpandIndependentlyAndStayExpandedDuringDrawerMotion()
     {
         using var fixture = await DrawerFixture.CreateAsync(entryCount: 197, tagCount: 17);
         var kinds = fixture.Window.FindControl<ItemsControl>("KindFiltersList")!;
@@ -181,17 +337,20 @@ public class DetailDrawerTests
         kindToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         tagToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(double.IsNaN(kinds.Height));
+        Assert.True(double.IsNaN(fixture.TagFilters.Height));
+        var listBounds = fixture.List.Bounds;
         fixture.ClickEntry(fixture.First.Id);
         await fixture.WaitUntilAsync(() => fixture.IsOpen);
-        Assert.Equal(48, kinds.Height);
-        Assert.Equal(48, fixture.TagFilters.Height);
+        Assert.True(double.IsNaN(kinds.Height));
+        Assert.True(double.IsNaN(fixture.TagFilters.Height));
+        Assert.Equal(listBounds, fixture.List.Bounds);
         fixture.ClickClose();
         await fixture.WaitUntilAsync(() => fixture.IsClosed);
-        Assert.Equal(48, fixture.TagFilters.Height);
+        Assert.Equal(listBounds, fixture.List.Bounds);
     }
 
     [AvaloniaFact]
-    public async Task DrawerReflow_KeepsScrolledEntriesAtTheSameVisiblePosition()
+    public async Task DrawerOverlay_KeepsScrolledEntriesAtTheSameVisiblePosition()
     {
         using var fixture = await DrawerFixture.CreateAsync(entryCount: 197, tagCount: 17);
         fixture.List.Offset = new Vector(0, fixture.List.Extent.Height * 0.43);
@@ -203,13 +362,13 @@ public class DetailDrawerTests
         fixture.ClickEntry(beforeOpening.Id);
         await fixture.WaitUntilAsync(() => fixture.IsOpen);
 
+        Assert.True(fixture.Scrim.IsVisible);
         fixture.AssertEntryPosition(beforeOpening.Id, beforeOpening.Top);
         var beforeClosing = fixture.FirstVisibleEntry();
         fixture.ClickClose();
         await fixture.WaitUntilAsync(() => fixture.IsClosed);
 
-        // Closing may put preceding entries in the same wider row; the original entry
-        // must still be visible at its previous vertical position, not a different record.
+        Assert.Equal(beforeOpening.Id, beforeClosing.Id);
         fixture.AssertEntryPosition(beforeClosing.Id, beforeClosing.Top);
     }
 
@@ -353,7 +512,7 @@ public class DetailDrawerTests
         fixture.ClickClose();
         await fixture.IntermediateFrameAsync(opening: false);
 
-        var visibleWidth = fixture.Host.Width - fixture.DrawerOffset;
+        var visibleWidth = fixture.Host.Width + fixture.Host.Margin.Right - fixture.DrawerOffset;
         var localPoint = new Point(Math.Min(2, visibleWidth / 2), 200);
         var windowPoint = Assert.IsType<Point>(fixture.Host.TranslatePoint(localPoint, fixture.Window));
         Assert.True(new Rect(fixture.Window.ClientSize).Contains(windowPoint),
@@ -385,15 +544,17 @@ public class DetailDrawerTests
         // These assertions are synchronous: secrecy must not depend on waiting for an animation.
         Assert.False(fixture.VaultRoot.IsVisible);
         Assert.False(fixture.Host.IsVisible);
+        Assert.False(fixture.Scrim.IsVisible);
+        Assert.Null(fixture.EntryList.Effect);
         Assert.Equal(480, fixture.Host.Width);
-        Assert.Equal(480, fixture.DrawerOffset);
+        Assert.True(fixture.DrawerOffset > fixture.Host.Width + fixture.Host.Margin.Right);
         Assert.Null(fixture.Window.View);
         Assert.False(previousView.HasDetail);
         Assert.Empty(previousView.Accounts);
         await fixture.ObserveFramesAsync(TimeSpan.FromMilliseconds(350));
         Assert.False(fixture.Host.IsVisible);
         Assert.Equal(480, fixture.Host.Width);
-        Assert.Equal(480, fixture.DrawerOffset);
+        Assert.True(fixture.DrawerOffset > fixture.Host.Width + fixture.Host.Margin.Right);
         Assert.Null(fixture.Window.View);
     }
 
@@ -402,7 +563,7 @@ public class DetailDrawerTests
 
     private sealed record ReflowObservation(
         int RowRebuilds, IReadOnlyList<double> TagHeights,
-        IReadOnlyList<double> ListWidths, IReadOnlyList<double> DrawerWidths);
+        IReadOnlyList<double> ListWidths, IReadOnlyList<double> ListOpacities, IReadOnlyList<double> DrawerWidths);
 
     private sealed record DetailFrame(
         Point ContentPosition, Rect ContentBounds, Point HostPosition, Rect HostBounds,
@@ -464,11 +625,11 @@ public class DetailDrawerTests
         Assert.True(header.IsEffectivelyVisible);
         Assert.Equal(fixture.First.Name, header.Title);
         Assert.Equal(VaultItemKinds.DisplayName(kind), header.KindLabel);
-        Assert.Same(DetailHeaderContent.Icon(kind), header.KindIcon);
+        Assert.Same(fixture.Window.View!.Entries.Single(e => e.Id == fixture.First.Id).Logo, header.Logo);
         var headerAt = header.TranslatePoint(default, fixture.Panel)!.Value;
-        Assert.Equal(32, headerAt.Y, precision: 1);
+        Assert.Equal(fixture.Panel.BorderThickness.Top, headerAt.Y, precision: 1);
         Assert.Equal(104, header.Bounds.Height, precision: 1);
-        Assert.Equal(["PART_CloseButton", "PART_Favorite", "PART_TitleButton"],
+        Assert.Equal(["PART_CloseButton", "PART_Favorite", "PART_LogoButton", "PART_Share", "PART_TitleButton"],
             header.GetVisualDescendants().OfType<Button>().Select(button => button.Name!).Order().ToArray());
         Assert.DoesNotContain(fixture.Panel.GetVisualDescendants().OfType<Border>(), border => border.Classes.Contains("count-badge"));
         header.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PART_Favorite")
@@ -485,13 +646,19 @@ public class DetailDrawerTests
         SaveBarLayout.AssertDeleteLeftUndoSaveRight(bar);
         // 与新版详情的底栏在面板里的位置、尺寸一致。
         var panelBar = bar.TranslatePoint(default, fixture.Panel)!.Value;
-        var border = fixture.Panel.BorderThickness.Left;
-        Assert.Equal(border, panelBar.X, precision: 1);
-        Assert.Equal(fixture.Panel.Bounds.Width - border, bar.Bounds.Width, precision: 1);
+        var border = fixture.Panel.BorderThickness;
+        Assert.Equal(border.Left, panelBar.X, precision: 1);
+        Assert.Equal(fixture.Panel.Bounds.Width - border.Left - border.Right, bar.Bounds.Width, precision: 1);
         Assert.Equal(64, bar.Bounds.Height, precision: 1);
-        Assert.Equal(fixture.Panel.Bounds.Height, panelBar.Y + bar.Bounds.Height, precision: 1);
+        var footerBottom = fixture.Panel.Bounds.Height - border.Bottom;
+        Assert.InRange(panelBar.Y + bar.Bounds.Height, footerBottom - 1, footerBottom + 1);
         // 不再保留旧的「删除」「保存修改」按钮：这两个文字只出现在底栏里。
-        var outside = fixture.Panel.GetVisualDescendants().OfType<TextBlock>().Where(text => !text.GetVisualAncestors().Contains(bar));
+        // The inactive editor can have a materialized template after warm-up or a prior login.
+        var inactive = fixture.Window.FindControl<DetailPanelView>("ModernDetail")!;
+        Assert.False(inactive.IsVisible);
+        Assert.False(inactive.IsBoundTo(fixture.Window.View!));
+        var outside = fixture.Panel.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => !text.GetVisualAncestors().Any(parent => parent == bar || parent == inactive));
         Assert.DoesNotContain(outside, text => text.Text is "删除" or "保存修改" or "删除条目" or "撤销修改");
 
         var view = fixture.Window.View!;
@@ -591,6 +758,8 @@ public class DetailDrawerTests
             LegacyHeader = Window.FindControl<KeepPassword.App.Controls.Details.DetailHeader>("LegacyHeader")!;
             List = Window.FindControl<ScrollViewer>("AccountScroller")!;
             ListPane = Window.FindControl<Grid>("ItemsListPane")!;
+            EntryList = Window.FindControl<Grid>("EntryList")!;
+            Scrim = Window.FindControl<Border>("DetailScrim")!;
             TagFilters = Window.FindControl<ItemsControl>("TagFiltersList")!;
             VaultRoot = Window.FindControl<Grid>("VaultRoot")!;
         }
@@ -605,14 +774,16 @@ public class DetailDrawerTests
         public string? DisplayedTitle => Modern?.Header.Title ?? LegacyHeader.Title;
         public ScrollViewer List { get; }
         public Grid ListPane { get; }
+        public Grid EntryList { get; }
+        public Border Scrim { get; }
         public ItemsControl TagFilters { get; }
         public Grid VaultRoot { get; }
         public VaultEntry First { get; }
         public VaultEntry Second { get; }
         public double DrawerOffset => Host.RenderTransform?.Value.M31 ?? 0;
-        public bool IsOpen => Host.IsVisible && DrawerOffset == 0
-            && ListPane.Opacity == 1 && ListPane.Margin.Right > 20;
-        public bool IsClosed => !Host.IsVisible && ListPane.Opacity == 1 && ListPane.Margin.Right == 20;
+        public bool IsOpen => Host.IsVisible && DrawerOffset == 0 &&
+            Scrim.IsVisible && Scrim.Opacity == 1;
+        public bool IsClosed => !Host.IsVisible && !Scrim.IsVisible && Scrim.Opacity == 0;
 
         public static async Task<DrawerFixture> CreateAsync(int entryCount = 2, int tagCount = 0,
             Action<VaultEntry, VaultEntry>? customizeEntries = null)
@@ -674,7 +845,7 @@ public class DetailDrawerTests
             var point = Assert.IsType<Point>(card.TranslatePoint(default, List));
             Assert.InRange(point.Y, expectedTop - 1, expectedTop + 1);
             Assert.True(point.Y + card.Bounds.Height > 0 && point.Y < List.Viewport.Height,
-                "The same entry should remain visible after the column count changes.");
+                "The same entry should remain visible at the original scroll position.");
         }
 
         public DetailFrame CaptureDetailFrame() => new(
@@ -733,6 +904,7 @@ public class DetailDrawerTests
             var rowRebuilds = 0;
             var tagHeights = new List<double> { TagFilters.Bounds.Height };
             var listWidths = new List<double> { List.Bounds.Width };
+            var listOpacities = new List<double> { ListPane.Opacity };
             var drawerWidths = new List<double>();
             var view = Window.View!;
             void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -751,6 +923,7 @@ public class DetailDrawerTests
                 {
                     tagHeights.Add(TagFilters.Bounds.Height);
                     listWidths.Add(List.Bounds.Width);
+                    listOpacities.Add(ListPane.Opacity);
                     if (Host.IsVisible)
                     {
                         drawerWidths.Add(Host.Bounds.Width);
@@ -763,7 +936,7 @@ public class DetailDrawerTests
                 view.PropertyChanged -= OnChanged;
             }
 
-            return new ReflowObservation(rowRebuilds, tagHeights, listWidths, drawerWidths);
+            return new ReflowObservation(rowRebuilds, tagHeights, listWidths, listOpacities, drawerWidths);
         }
 
         public async Task WaitUntilAsync(Func<bool> predicate)
@@ -777,7 +950,7 @@ public class DetailDrawerTests
                     return;
                 }
             } while (clock.Elapsed < TimeSpan.FromSeconds(3));
-            Assert.Fail($"UI did not reach its expected state. Drawer X: {DrawerOffset:F1}; visible: {Host.IsVisible}; list opacity: {ListPane.Opacity:F2}; list margin: {ListPane.Margin.Right:F1}.");
+            Assert.Fail($"UI did not reach its expected state. Drawer X: {DrawerOffset:F1}; visible: {Host.IsVisible}; scrim opacity: {Scrim.Opacity:F2}.");
         }
 
         public async Task ObserveFramesAsync(TimeSpan duration, Action? observe = null)

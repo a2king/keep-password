@@ -58,7 +58,7 @@ public partial class SettingsView
         AutoLockWait.ItemsSource = IdleOptions.Select(minutes => minutes == 0 ? "从不" : $"{minutes} 分钟").ToArray();
         AfterQuickCopy.ItemsSource = new[] { "保留搜索结果", "清空搜索框", "关闭弹窗" };
         ClipboardWait.ItemsSource = ClipboardOptions.Select(seconds => $"{seconds} 秒").ToArray();
-        AutomationProperties.SetName(AutoLockWait, "空闲后自动锁定");
+        AutomationProperties.SetName(AutoLockWait, "应用内无操作后自动锁定");
         AutomationProperties.SetName(ClipboardWait, "自动清空敏感剪贴板内容");
         IdleLockRow.IsVisible = WorkstationLockRow.IsVisible = SuspendLockRow.IsVisible =
             OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();

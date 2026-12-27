@@ -56,6 +56,7 @@ public partial class DetailPanelView : UserControl
     private bool _refreshing;
 
     public ScrollViewer Scroller => DetailScroll;
+    internal Guid? CurrentAccountId => _presentation?.CurrentAccount?.Id;
     public DetailHeader Header => HeaderControl;
     public AccountSection AccountsControl => AccountsSection;
     public event Action? SaveRequested;
@@ -117,6 +118,8 @@ public partial class DetailPanelView : UserControl
         };
     }
 
+    internal bool IsBoundTo(MainViewModel editor) => ReferenceEquals(_source, editor);
+
     public void SetEditor(MainViewModel? editor)
     {
         if (ReferenceEquals(_source, editor)) return;
@@ -151,6 +154,8 @@ public partial class DetailPanelView : UserControl
             // 关闭/锁定后断开所有草稿引用，视图属性也不保留旧敏感内容。
             HeaderControl.Title = "";
             HeaderControl.Subtitle = "";
+            HeaderControl.Logo = null;
+            HeaderControl.Badge = "";
             NoteEditor.Value = "";
             SpaceEditor.Items = [];
             TagsEditor.Items = [];
@@ -565,7 +570,7 @@ public partial class DetailPanelView : UserControl
         if (account?.UsernameField.Value.Length > 0)
             actions.Add(new("复制用户名", "Detail.Icon.Copy", _ => CopyAsync(_presentation?.CurrentAccount?.UsernameField.Value, false, "用户名已复制")));
         if (account is { ShowPassword: true } && account.PasswordField.Value.Length > 0)
-            actions.Add(new("复制密码", "Detail.Icon.Copy", _ => CopyAsync(_presentation?.CurrentAccount?.PasswordField.Value, true, "密码已复制，稍后自动清除")));
+            actions.Add(new("复制密码", "Detail.Icon.Copy", _ => CopyAsync(_presentation?.CurrentAccount?.PasswordField.Value, true, "密码已复制，稍后自动清除"), IsPrimary: true));
         if (source.Kind == VaultItemKind.Server && ServerCommand() is not null)
             actions.Add(new("复制命令", "Detail.Icon.Terminal", _ => CopyAsync(ServerCommand(), false, "连接命令已复制")));
         if (source.Kind == VaultItemKind.Database && DatabaseConnection(false) is not null)

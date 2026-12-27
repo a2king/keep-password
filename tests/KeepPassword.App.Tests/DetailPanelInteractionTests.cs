@@ -444,7 +444,7 @@ public class DetailPanelInteractionTests
         fixture.Show();
         await Task.Delay(40); fixture.Window.UpdateLayout();
         var header = fixture.Panel.Header;
-        Assert.Equal(["PART_CloseButton", "PART_Favorite", "PART_TitleButton"],
+        Assert.Equal(["PART_CloseButton", "PART_Favorite", "PART_LogoButton", "PART_Share", "PART_TitleButton"],
             header.GetVisualDescendants().OfType<Button>().Select(button => button.Name!).Order().ToArray());
         Assert.Null(header.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Flyout is not null));
     }
@@ -467,7 +467,7 @@ public class DetailPanelInteractionTests
 
     [AvaloniaTheory]
     [InlineData("Light", 0xFFFFFFFFu, 0xFFEEF0F5u)]
-    [InlineData("Dark", 0xFF1B1E26u, 0xFF262A34u)]
+    [InlineData("Dark", 0xFF152239u, 0xFF262A34u)]
     public async Task SaveBar_BackgroundAndDisabledButtonsFollowTheTheme(string variant, uint expectedBar, uint expectedDisabled)
     {
         using var fixture = new PanelFixture();

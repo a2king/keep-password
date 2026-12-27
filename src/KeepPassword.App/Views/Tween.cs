@@ -1,12 +1,13 @@
 using System.Diagnostics;
 using Avalonia.Threading;
+using Avalonia.Controls;
 
 namespace KeepPassword.App.Views;
 
 internal static class Tween
 {
     public static async Task RunAsync(TimeSpan duration, Action<double> step, Func<double, double>? ease = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, TopLevel? frameSource = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (duration <= TimeSpan.Zero)
@@ -18,12 +19,19 @@ internal static class Tween
         var done = new TaskCompletionSource();
         var clock = Stopwatch.StartNew();
         var timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
-        timer.Tick += (_, _) =>
+        // Some backends deliver frame callbacks at 30 Hz or suspend them when minimized.
+        // Keep the timer as a fallback and coalesce signals that arrive together.
+        var lastUpdate = double.NegativeInfinity;
+        void Advance()
         {
+            if (done.Task.IsCompleted) return;
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var t = Math.Min(1, clock.Elapsed.TotalMilliseconds / duration.TotalMilliseconds);
+                var elapsed = clock.Elapsed.TotalMilliseconds;
+                if (frameSource != null && elapsed < duration.TotalMilliseconds && elapsed - lastUpdate < 7) return;
+                lastUpdate = elapsed;
+                var t = Math.Min(1, elapsed / duration.TotalMilliseconds);
                 step(ease is null ? t : ease(t));
                 if (t >= 1)
                 {
@@ -41,7 +49,15 @@ internal static class Tween
                 timer.Stop();
                 done.TrySetException(ex);
             }
-        };
+        }
+
+        void OnFrame(TimeSpan _)
+        {
+            Advance();
+            if (!done.Task.IsCompleted) frameSource?.RequestAnimationFrame(OnFrame);
+        }
+
+        timer.Tick += (_, _) => Advance();
         using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(() =>
         {
             if (!done.Task.IsCompleted)
@@ -54,6 +70,7 @@ internal static class Tween
         {
             step(0);
             timer.Start();
+            frameSource?.RequestAnimationFrame(OnFrame);
             await done.Task;
         }
         finally

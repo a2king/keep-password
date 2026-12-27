@@ -122,7 +122,7 @@ function handlePopup(message, reply) {
     sendNative({ type: "browser-spaces", shortKey: message.shortKey }, reply);
     return true;
   }
-  if (!["popup-assist", "popup-copy", "popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read",
+  if (!["popup-icon", "popup-assist", "popup-copy", "popup-fill", "popup-list", "popup-generate", "popup-save", "popup-update", "popup-otp", "popup-read",
     "popup-registration", "popup-registration-list", "popup-registration-dismiss", "popup-registration-save"].includes(operation)) return false;
   chrome.tabs.query({ active: true, currentWindow: true }, async ([tab]) => {
     if (operation.startsWith("popup-registration")) {
@@ -188,6 +188,16 @@ function handlePopup(message, reply) {
     }
     if (operation !== "popup-list" && message.url !== url) {
       reply({ type: "error", message: "页面已变化，请重新打开插件。" });
+      return;
+    }
+    if (operation === "popup-icon") {
+      if (!message.entryId || !message.accountId || typeof message.iconPng !== "string"
+          || message.iconPng.length > 65536 || !message.iconPng.startsWith("iVBORw0KGgo")) {
+        reply({ type: "error", message: "无法读取当前网站图标。" });
+        return;
+      }
+      sendNative({ type: "browser-icon", url, entryId: message.entryId, accountId: message.accountId,
+        iconPng: message.iconPng }, reply);
       return;
     }
     if (operation === "popup-assist") {

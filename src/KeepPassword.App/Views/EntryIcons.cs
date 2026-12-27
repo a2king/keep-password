@@ -36,14 +36,23 @@ internal static class EntryIcons
         });
     }
 
+    internal static IReadOnlyDictionary<string, IImage> SiteIcons => Sites.Value;
+
     public static IImage? Logo(VaultEntry entry)
+    {
+        if (Avalonia.Application.Current is null || !Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) return null;
+        return LogoCatalog.Resolve(entry.Field(LogoCatalog.Key)) ?? AutomaticLogo(entry);
+    }
+
+    internal static IImage? AutomaticLogo(VaultEntry entry)
     {
         if (Avalonia.Application.Current is null || !Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) return null;
         if (entry.Kind == VaultItemKind.Database) return DatabaseIcons.Find(entry.Field(FieldKeys.Driver)) ?? TypeIcon(entry.Kind);
         if (entry.Kind == VaultItemKind.Server) return ServerIcons.Find(entry.Field(FieldKeys.Protocol)) ?? TypeIcon(entry.Kind);
         if (entry.Kind != VaultItemKind.Login || string.IsNullOrWhiteSpace(entry.Url)) return TypeIcon(entry.Kind);
         var host = DomainGrouping.HostOf(entry.Url);
-        return Sites.Value.FirstOrDefault(site => host == site.Key || host.EndsWith("." + site.Key, StringComparison.OrdinalIgnoreCase)).Value;
+        return Sites.Value.FirstOrDefault(site => host == site.Key || host.EndsWith("." + site.Key, StringComparison.OrdinalIgnoreCase)).Value
+            ?? LogoCatalog.ForHost(host);
     }
 
     public static string Badge(VaultEntry entry)

@@ -50,6 +50,32 @@ async function request(type, values = {}) {
   }
 }
 
+let selectedIcon;
+const importIcon = byId("importIcon");
+importIcon.onclick = async () => {
+  if (!selected || busy) return;
+  if (!selectedIcon?.naturalWidth) {
+    status("浏览器没有可用的网站图标，请在桌面端选择图片。", true);
+    return;
+  }
+  if (importIcon.textContent !== "确认替换") {
+    importIcon.textContent = "确认替换";
+    status("将替换该条目的图标，其他信息保持不变。");
+    return;
+  }
+  importIcon.textContent = "导入图标";
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    canvas.getContext("2d").drawImage(selectedIcon, 0, 0, 64, 64);
+    const result = await request("popup-icon", { entryId: selected.id, accountId: selected.accountId,
+      iconPng: canvas.toDataURL("image/png").split(",")[1] });
+    if (result?.type === "saved" || result?.type === "unchanged") status("图标已保存到保险库。");
+  } catch {
+    status("浏览器无法导出此站点图标，请在桌面端选择图片。", true);
+  }
+};
+
 function accountRow(account) {
   const record = byId("accountTemplate").content.firstElementChild.cloneNode(true);
   const row = record.querySelector(".account");
@@ -91,6 +117,8 @@ function accountRow(account) {
     byId("list").querySelector('[aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
     row.setAttribute("aria-expanded", String(expand));
     selected = expand ? account : null;
+    selectedIcon = expand ? icon : null;
+    importIcon.textContent = "导入图标";
     tools.hidden = !expand;
     if (expand) {
       byId("otp").hidden = account.hasTotp === false;

@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
@@ -18,11 +19,27 @@ public static class ClipboardService
         Coordinator.CopyAsync(new AvaloniaClipboard(clipboard), value, sensitive,
             TimeSpan.FromSeconds(Math.Clamp(DesktopPreferences.Current.ClipboardSeconds, 5, 120)));
 
-    private sealed class AvaloniaClipboard(IClipboard clipboard) : ITextClipboard
+    internal static Task<bool> CopyShareAsync(TopLevel owner, string value) =>
+        owner.Clipboard is { } clipboard
+            ? Coordinator.CopyAsync(new AvaloniaClipboard(clipboard, true), value, true,
+                TimeSpan.FromSeconds(Math.Clamp(DesktopPreferences.Current.ClipboardSeconds, 5, 120)))
+            : Task.FromResult(false);
+
+    private sealed class AvaloniaClipboard(IClipboard clipboard, bool share = false) : ITextClipboard
     {
         public Task<string?> ReadAsync() => Dispatcher.UIThread.InvokeAsync(() => clipboard.TryGetTextAsync());
 
-        public Task WriteAsync(string? value) => Dispatcher.UIThread.InvokeAsync(() => clipboard.SetTextAsync(value));
+        public Task WriteAsync(string? value) => Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!share || !OperatingSystem.IsWindows() || string.IsNullOrEmpty(value))
+                return clipboard.SetTextAsync(value);
+
+            var item = DataTransferItem.CreateText(value);
+            item.Set(DataFormat.CreateBytesPlatformFormat("ExcludeClipboardContentFromMonitorProcessing"), new byte[4]);
+            var data = new DataTransfer();
+            data.Add(item);
+            return clipboard.SetDataAsync(data);
+        });
     }
 }
 

@@ -5,14 +5,14 @@
              x:Class="KeepPassword.App.Views.UnlockView"
              x:DataType="vm:UnlockViewModel"
              KeyDown="OnKeyDown"
-             Background="{DynamicResource Kp.Bg}">
+             Background="{DynamicResource Kp.UnlockBackdrop}">
   <UserControl.Styles>
     <Style Selector="Border.unlock-input">
       <Setter Property="Background" Value="{DynamicResource Kp.Surface}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Kp.Border}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="CornerRadius" Value="26" />
+      <Setter Property="MinHeight" Value="52" />
     </Style>
     <Style Selector="Border.unlock-input:focus-within">
       <Setter Property="BorderBrush" Value="{DynamicResource Kp.Accent}" />
@@ -41,14 +41,14 @@
       <Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="CornerRadius" Value="0,7,7,0" />
+      <Setter Property="CornerRadius" Value="20" />
       <Setter Property="Cursor" Value="Hand" />
     </Style>
     <Style Selector="Button.go /template/ ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Background" Value="{DynamicResource Kp.Action}" />
     </Style>
     <Style Selector="Button.go:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource Kp.AccentSoft}" />
+      <Setter Property="Background" Value="{DynamicResource Kp.AccentHover}" />
     </Style>
     <Style Selector="Button.link">
       <Setter Property="Background" Value="Transparent" />
@@ -68,19 +68,16 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid ColumnDefinitions="224,*">
-    <Border Background="{DynamicResource Kp.UnlockSide}" BorderBrush="{DynamicResource Kp.Border}" BorderThickness="0,0,1,0">
-      <TextBlock x:Name="BrandText" Text="Keep Password" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Kp.Text}" Margin="16,9,0,0" VerticalAlignment="Top" HorizontalAlignment="Left" />
-    </Border>
-
-    <ScrollViewer x:Name="Scroller" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+  <Grid RowDefinitions="32,*">
+    <TextBlock x:Name="BrandText" Text="Keep Password" FontSize="14" FontWeight="SemiBold" Margin="20,8,0,0" />
+    <ScrollViewer x:Name="Scroller" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <Panel MinHeight="{Binding Bounds.Height, ElementName=Scroller}">
-        <StackPanel x:Name="UnlockForm" MinWidth="320" MaxWidth="420" Margin="40" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <Border Width="60" Height="60" CornerRadius="12" Background="{DynamicResource Kp.AccentSoft}" HorizontalAlignment="Left" IsVisible="{Binding !IsCreate}">
-            <TextBlock Text="{Binding Initial}" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource Kp.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-          </Border>
-          <TextBlock Text="{Binding AccountName}" Classes="muted" Margin="2,8,0,14" IsVisible="{Binding !IsCreate}" />
-
+        <Border Classes="glass-rail" Background="{DynamicResource Kp.UnlockSurface}" CornerRadius="40" Margin="32" Padding="40,24,40,32"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel x:Name="UnlockForm" MinWidth="360" MaxWidth="420">
+          <views:LockBadge x:Name="Badge" HorizontalAlignment="Center" />
+          <TextBlock Text="解锁密码箱" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" IsVisible="{Binding IsQuick}" />
+          <TextBlock Text="{Binding AccountName}" Classes="muted" HorizontalAlignment="Center" Margin="0,8,0,22" IsVisible="{Binding !IsCreate}" />
           <TextBlock Text="创建保险库" Classes="h1" Margin="0,0,0,8" IsVisible="{Binding IsCreate}" />
           <TextBlock Text="{Binding Hint}" Classes="muted" TextWrapping="Wrap" LineHeight="18" Margin="2,0,0,12" IsVisible="{Binding ShowHint}" />
 
@@ -107,7 +104,7 @@
             <Border.RenderTransform>
               <TranslateTransform />
             </Border.RenderTransform>
-            <Grid ColumnDefinitions="*,Auto,Auto">
+            <Grid ColumnDefinitions="*,Auto,Auto" Margin="7,4,5,4">
               <views:ProtectedTextBox x:Name="MasterBox"
                        Classes="bare mono"
                        views:AsciiInput.IsEnabled="True"
@@ -127,7 +124,7 @@
                 <Path Data="M 3,9 H 15 M 10,4 L 15,9 L 10,14"
                       Width="18"
                       Height="18"
-                      Stroke="{DynamicResource Kp.Accent}"
+                      Stroke="White"
                       StrokeThickness="2"
                       StrokeLineCap="Round"
                       StrokeJoin="Round" />
@@ -139,7 +136,7 @@
 
           <Button Classes="soft" HorizontalAlignment="Stretch" Margin="0,10,0,0" Click="OnDevice"
                   Content="{Binding DeviceLabel}" IsVisible="{Binding ShowDeviceUnlock}" IsEnabled="{Binding !IsBusy}" />
-          <WrapPanel Margin="2,12,0,0" IsVisible="{Binding IsQuick}">
+          <WrapPanel HorizontalAlignment="Center" Margin="2,18,0,0" IsVisible="{Binding IsQuick}">
             <Button Classes="link" Content="改用主密码" Margin="0,0,18,4" Click="OnUseMaster" IsVisible="{Binding ShowUseMaster}" />
             <Button Classes="link" Content="使用加密密钥" Margin="0,0,18,4" Click="OnUseEncryptionKey" IsVisible="{Binding ShowUseEncryptionKey}" />
             <Button Classes="link" Content="改用短密钥" Margin="0,0,18,4" Click="OnUseShort" IsVisible="{Binding ShowUseShort}" />
@@ -182,9 +179,8 @@
             <Button Classes="link" Content="取消重置" HorizontalAlignment="Center" Click="OnCancelRecovery" IsVisible="{Binding IsRecovering}" />
           </StackPanel>
         </StackPanel>
+        </Border>
       </Panel>
     </ScrollViewer>
-
-    <views:LockBadge x:Name="Badge" Grid.ColumnSpan="2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="154,0,0,0" />
   </Grid>
 </UserControl>
