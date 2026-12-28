@@ -133,7 +133,10 @@ public sealed partial class VaultStore
     }
 
     /// <summary>用当前会话数据密钥解密另一份同密钥保险库字节（云同步合并用）。</summary>
-    public static IReadOnlyList<VaultEntry> ReadEntriesWithDataKey(byte[] fileBytes, byte[] dataKey)
+    public static IReadOnlyList<VaultEntry> ReadEntriesWithDataKey(byte[] fileBytes, byte[] dataKey) =>
+        ReadSyncPayload(fileBytes, dataKey).Entries;
+
+    internal static (IReadOnlyList<VaultEntry> Entries, VaultLabels? Labels) ReadSyncPayload(byte[] fileBytes, byte[] dataKey)
     {
         ArgumentNullException.ThrowIfNull(fileBytes);
         ArgumentNullException.ThrowIfNull(dataKey);
@@ -159,7 +162,8 @@ public sealed partial class VaultStore
         RequireIndependentKey(envelope);
         try
         {
-            return DecryptPayload(envelope.Account, dataKey, envelope.Cipher!, envelope.Version).Entries;
+            var (entries, labels) = DecryptPayload(envelope.Account, dataKey, envelope.Cipher!, envelope.Version);
+            return (entries, OperatingSystem.IsMacOS() ? labels : null);
         }
         catch (CryptographicException)
         {

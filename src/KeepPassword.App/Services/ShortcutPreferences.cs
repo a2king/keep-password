@@ -76,7 +76,7 @@ internal static class ShortcutPreferences
         || Registrations.ContainsKey(item.Action) || UsesWindowFallback(item.Action);
 
     public static bool UsesWindowFallback(ShortcutAction action) =>
-        action == ShortcutAction.QuickSearch && OperatingSystem.IsLinux();
+        action == ShortcutAction.QuickSearch && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
 
     public static bool IsActive(ShortcutAction action) =>
         !Registrations.TryGetValue(action, out var registration) || registration.Active;
@@ -114,6 +114,11 @@ internal static class ShortcutPreferences
 
     public static string? Set(ShortcutAction action, AutofillHotkey? hotkey)
     {
+        if (OperatingSystem.IsMacOS() && hotkey is { Modifiers: HotkeyModifiers.Win, Key: "W" or "Q" or "H" or "M" })
+        {
+            EndCapture();
+            return $"{hotkey.ToDisplayString()} 是 macOS 窗口快捷键，请更换组合。";
+        }
         var next = new Dictionary<ShortcutAction, AutofillHotkey?>(_bindings) { [action] = hotkey };
         return Apply(next, action);
     }

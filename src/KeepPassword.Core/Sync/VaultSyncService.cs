@@ -205,8 +205,8 @@ public sealed class VaultSyncService : IDisposable
         VaultMerge.Result? merged = null;
         if (plan.RemoteVault is { Length: > 0 })
         {
-            var remoteEntries = VaultStore.ReadEntriesWithDataKey(plan.RemoteVault, localKey);
-            merged = VaultMerge.Merge(session.AllRecords, remoteEntries, session.Spaces, session.Tags);
+            var (remoteEntries, labels) = VaultStore.ReadSyncPayload(plan.RemoteVault, localKey);
+            merged = VaultMerge.Merge(session.AllRecords, remoteEntries, session.Spaces, session.Tags, labels?.Spaces, labels?.Tags);
             image = session.EncryptSnapshot(localKey, merged.Entries, merged.Spaces, merged.Tags);
         }
         else
@@ -352,8 +352,8 @@ public sealed class VaultSyncService : IDisposable
             serverTime = parsed;
         }
 
-        var remoteEntries = VaultStore.ReadEntriesWithDataKey(download.Data, dataKey);
-        var merged = VaultMerge.Merge(session.AllRecords, remoteEntries, session.Spaces, session.Tags, serverTime: serverTime);
+        var (remoteEntries, labels) = VaultStore.ReadSyncPayload(download.Data, dataKey);
+        var merged = VaultMerge.Merge(session.AllRecords, remoteEntries, session.Spaces, session.Tags, labels?.Spaces, labels?.Tags, serverTime: serverTime);
         session.ReplaceAllRecords(merged.Entries, merged.Spaces, merged.Tags);
         session.Save();
 
@@ -517,6 +517,7 @@ public sealed class VaultSyncService : IDisposable
 
             var download = await _api.DownloadVaultAsync(state.DeviceToken, ct);
             IReadOnlyList<VaultEntry> remoteEntries = [];
+            VaultLabels? labels = null;
             if (download.VaultVersion > 0)
             {
                 if (download.Data is null || download.Data.Length == 0)
@@ -526,7 +527,7 @@ public sealed class VaultSyncService : IDisposable
 
                 try
                 {
-                    remoteEntries = VaultStore.ReadEntriesWithDataKey(download.Data, current);
+                    (remoteEntries, labels) = VaultStore.ReadSyncPayload(download.Data, current);
                 }
                 catch (Exception ex) when (ex is CredentialRejectedException or InvalidDataException)
                 {
@@ -534,7 +535,7 @@ public sealed class VaultSyncService : IDisposable
                 }
             }
 
-            var merged = VaultMerge.Merge(session.AllRecords, remoteEntries, session.Spaces, session.Tags);
+            var merged = VaultMerge.Merge(session.AllRecords, remoteEntries, session.Spaces, session.Tags, labels?.Spaces, labels?.Tags);
             var conflicts = VaultMerge.ContentConflicts(session.AllRecords, remoteEntries);
             if (conflicts.Count > 0 && !confirmConflicts)
             {
@@ -608,9 +609,10 @@ public sealed class VaultSyncService : IDisposable
             }
 
             IReadOnlyList<VaultEntry> remoteEntries;
+            VaultLabels? labels;
             try
             {
-                remoteEntries = VaultStore.ReadEntriesWithDataKey(download.Data, nextKey);
+                (remoteEntries, labels) = VaultStore.ReadSyncPayload(download.Data, nextKey);
             }
             catch (Exception ex) when (ex is CredentialRejectedException or InvalidDataException)
             {
@@ -627,7 +629,7 @@ public sealed class VaultSyncService : IDisposable
                 };
             }
 
-            var merged = VaultMerge.Merge(session.AllRecords, remoteEntries, session.Spaces, session.Tags, choices: choices);
+            var merged = VaultMerge.Merge(session.AllRecords, remoteEntries, session.Spaces, session.Tags, labels?.Spaces, labels?.Tags, choices: choices);
 
             var status = await _api.GetStatusAsync(state.DeviceToken, ct);
             session.ReplaceWithDataKey(nextKey, merged.Entries, merged.Spaces, merged.Tags);

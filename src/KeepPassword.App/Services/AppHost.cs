@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using KeepPassword.App.Platform;
@@ -43,7 +44,7 @@ public sealed class AppHost : IDisposable
         _detector = PlatformAutofill.CreateDetector();
         _filler = PlatformAutofill.CreateFiller();
         _server = new NativeMessagingServer(HandleMessageAsync);
-        _autoLock = new AutoLockMonitor(LockVault);
+        _autoLock = new AutoLockMonitor(() => LockVault(automatic: true));
         _activation = new InstanceActivation();
         if (!_activation.IsPrimary)
         {
@@ -63,7 +64,10 @@ public sealed class AppHost : IDisposable
         }
 
         _activation.StartListening(ShowFromTray);
-        NativeHostRegistration.TryRegisterInstalledHost();
+        if (OperatingSystem.IsMacOS())
+            Platform.Mac.MacBrowserRegistration.Current.Check(repair: true);
+        else
+            NativeHostRegistration.TryRegisterInstalledHost();
         InstallTray();
         _server.Start();
         AppUpdateService.ExitApplication = Shutdown;
@@ -83,6 +87,7 @@ public sealed class AppHost : IDisposable
         {
             InstallMacFocusWatcher();
             InstallMacReopen();
+            InstallMacSettingsMenu();
         }
 
         _ = AppUpdateService.SilentCheckAsync();
@@ -260,13 +265,15 @@ public sealed class AppHost : IDisposable
             : new QuickSearchWindow(!DesktopPreferences.Current.PrivateLockedSearch
                 && _lockedSearchIndex is { } cached && cached.Path == path ? cached.Entries : null,
                 (shortKey, read) => ReadLockedSearchAsync(path, shortKey, read));
+        if (_session is null && OperatingSystem.IsMacOS() && DeviceUnlock.Enabled(path))
+            window.TouchIdAuthorize = (read, token) => ReadLockedSearchAsync(path, null, read, token);
         _quickSearch = window;
         window.Closed += (_, _) => _quickSearch = null;
         window.Show();
         window.Activate();
     }
 
-    private async Task<object?> ReadLockedSearchAsync(string path, string shortKey, Func<VaultSession, object?> read)
+    private async Task<object?> ReadLockedSearchAsync(string path, string? shortKey, Func<VaultSession, object?> read, CancellationToken cancellation = default)
     {
         if (path != _location.VaultFile || _exiting || !ShortcutPreferences.LockedQuickSearch)
             throw new InvalidOperationException("保险库已切换，请重新打开快捷搜索。");
@@ -275,11 +282,12 @@ public sealed class AppHost : IDisposable
         var window = _quickSearch;
         if (_session is { IsUnlocked: true } active)
             return read(active);
-        var session = await UnlockSharedAsync(shortKey, window, CancellationToken.None);
+        var session = await UnlockSharedAsync(shortKey, window, cancellation);
         return read(session);
     }
 
-    private async Task<VaultSession> UnlockSharedAsync(string shortKey, QuickSearchWindow? source, CancellationToken cancellationToken)
+    // Only explicit device requests pass null. Empty user input never selects biometrics.
+    private async Task<VaultSession> UnlockSharedAsync(string? shortKey, QuickSearchWindow? source, CancellationToken cancellationToken)
     {
         var path = _location.VaultFile;
         var version = _sessionVersion;
@@ -290,7 +298,11 @@ public sealed class AppHost : IDisposable
 
         using (lease)
         {
-            var session = await Task.Run(() => _store.UnlockWithShortKey(path, shortKey), cancellationToken);
+            var session = await Task.Run(() => shortKey is not null
+                ? _store.UnlockWithShortKey(path, shortKey)
+                : OperatingSystem.IsMacOS() ? DeviceUnlock.Open(_store, path, 0, cancellationToken,
+                    source is null ? "为浏览器扩展解锁 Keep Password 保险库" : "为快捷搜索解锁 Keep Password 保险库")
+                : throw new InvalidOperationException(), cancellationToken);
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -388,6 +400,17 @@ public sealed class AppHost : IDisposable
         _main.LockRequested += (_, _) => LockVault();
         _main.Closing += OnMainClosing;
         _desktop.MainWindow = _main;
+        if (OperatingSystem.IsMacOS() && _trayReady)
+        {
+            // Covers close, ⌘W, launch in background and the global toggle shortcut.
+            _main.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == Visual.IsVisibleProperty && !_exiting && OperatingSystem.IsMacOS())
+                    Platform.Mac.MacOsAppActivation.SetDockVisible(_main.IsVisible);
+            };
+        }
+        if (OperatingSystem.IsMacOS() && !StartupPreferences.RequestedMinimizedStartup)
+            _main.ArmTouchId(afterLock: false);
         _main.Show();
         if (StartupPreferences.RequestedMinimizedStartup)
         {
@@ -455,6 +478,14 @@ public sealed class AppHost : IDisposable
             return;
         }
 
+        // Allow the default macOS Quit menu (⌘Q) to exit instead of hiding the window.
+        if (OperatingSystem.IsMacOS() && e.CloseReason == WindowCloseReason.ApplicationShutdown)
+        {
+            _exiting = true;
+            _session?.Lock();
+            return;
+        }
+
         if (e.CloseReason == WindowCloseReason.OSShutdown)
         {
             Dispatcher.UIThread.Post(Shutdown);
@@ -484,7 +515,7 @@ public sealed class AppHost : IDisposable
         {
             lifetime.Activated += (_, args) =>
             {
-                if (args.Kind == ActivationKind.Reopen || _main is { IsVisible: false })
+                if (args.Kind == ActivationKind.Reopen && !_exiting)
                 {
                     Dispatcher.UIThread.Post(ShowFromTray);
                 }
@@ -492,7 +523,25 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    private void LockVault()
+    private void InstallMacSettingsMenu()
+    {
+        if (Application.Current is not { } app || NativeMenu.GetMenu(app) is not { } menu) return;
+        var settings = new NativeMenuItem("设置…")
+        {
+            Gesture = new KeyGesture(Key.OemComma, KeyModifiers.Meta)
+        };
+        settings.Click += (_, _) =>
+        {
+            if (_exiting || _main is null || ShortcutPreferences.Capturing) return;
+            if (!_main.IsVisible || _main.WindowState == WindowState.Minimized) ShowFromTray();
+            if (_session is { IsUnlocked: true }) _main.ShowSettingsPage();
+            else _main.BringToFront();
+        };
+        menu.Items.Add(new NativeMenuItemSeparator());
+        menu.Items.Add(settings);
+    }
+
+    private void LockVault(bool automatic = false)
     {
         _sessionVersion++;
         if (_locking || _session is null)
@@ -515,7 +564,7 @@ public sealed class AppHost : IDisposable
                     owned.Close();
                 }
 
-                _main.ShowUnlockScreen();
+                _main.ShowUnlockScreen(silent: automatic && OperatingSystem.IsMacOS());
             }
         }
         finally
@@ -557,10 +606,9 @@ public sealed class AppHost : IDisposable
             menu.Items.Add(new NativeMenuItemSeparator());
             menu.Items.Add(exit);
 
-            var iconUri = OperatingSystem.IsMacOS()
-                ? "avares://KeepPassword/Assets/tray.png"
-                : "avares://KeepPassword/Assets/app.ico";
-            using var iconStream = AssetLoader.Open(new Uri(iconUri));
+            using var iconStream = OperatingSystem.IsMacOS()
+                ? Platform.Mac.MacMenuIcon.Create()
+                : AssetLoader.Open(new Uri("avares://KeepPassword/Assets/app.ico"));
             var tray = new TrayIcon
             {
                 Icon = new WindowIcon(iconStream),
@@ -568,6 +616,7 @@ public sealed class AppHost : IDisposable
                 Menu = menu,
                 IsVisible = true
             };
+            if (OperatingSystem.IsMacOS()) MacOSProperties.SetIsTemplateIcon(tray, true);
             tray.Clicked += (_, _) => ShowFromTray();
             TrayIcon.SetIcons(Application.Current, new TrayIcons { tray });
             _trayReady = true;
@@ -613,6 +662,11 @@ public sealed class AppHost : IDisposable
     {
         return Dispatcher.UIThread.InvokeAsync(() => HandleOnUiAsync(json, cancellationToken));
     }
+
+    internal static bool CanRequestTouchId(AutofillRequest request) =>
+        string.IsNullOrEmpty(request.ShortKey) && (request.Operation == "browser-spaces"
+            || (request.Operation is "fill-candidate" or "fill-otp"
+                && request.EntryId.HasValue && request.AccountId.HasValue));
 
     private async Task<string> HandleOnUiAsync(string json, CancellationToken cancellationToken)
     {
@@ -660,11 +714,18 @@ public sealed class AppHost : IDisposable
         if (request.Operation is "browser-spaces" or "browser-save" or "browser-update" or "fill-candidate" or "fill-otp"
             && _session is not { IsUnlocked: true })
         {
-            if (string.IsNullOrEmpty(request.ShortKey))
+            var touchId = OperatingSystem.IsMacOS() && CanRequestTouchId(request)
+                && DeviceUnlock.Enabled(_location.VaultFile);
+            if (!touchId && string.IsNullOrEmpty(request.ShortKey))
                 return AutofillProtocol.Serialize(AutofillResponse.Locked());
             try
             {
-                await UnlockSharedAsync(request.ShortKey, null, cancellationToken);
+                await UnlockSharedAsync(touchId ? null : request.ShortKey, null, cancellationToken);
+            }
+            catch (Exception) when (touchId && _session is null && !cancellationToken.IsCancellationRequested)
+            {
+                // The existing extension presents its short-key form on "locked".
+                return AutofillProtocol.Serialize(AutofillResponse.Locked());
             }
             catch (UnlockFailedException)
             {

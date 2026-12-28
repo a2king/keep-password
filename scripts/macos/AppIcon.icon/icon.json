@@ -1,0 +1,12 @@
+{
+  "fill": { "automatic-gradient": "extended-srgb:0.055,0.215,0.590,1.000" },
+  "groups": [
+    {
+      "layers": [
+        { "image-name": "Shield.svg", "name": "Shield" }
+      ],
+      "name": "Keep Password"
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

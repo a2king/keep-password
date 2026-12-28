@@ -18,6 +18,28 @@ namespace KeepPassword.App.Tests;
 public class DetailDrawerTests
 {
     [AvaloniaFact]
+    public async Task MacLastRowFitsAboveFooter()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        using var f = await DrawerFixture.CreateAsync(254, 12);
+        foreach (var height in new[] { 800, 600, 828 })
+        {
+            f.Window.Height = height;
+            f.Window.UpdateLayout();
+            await f.NextFrameAsync();
+            f.List.ScrollToEnd();
+            await f.NextFrameAsync();
+            await f.NextFrameAsync();
+            var lastId = f.Window.View!.EntryRows[^1].Items[^1].Id;
+            var last = f.List.GetVisualDescendants().OfType<Button>()
+                .Single(card => card.Tag is Guid id && id == lastId && card.Classes.Contains("account-card"));
+            var bottom = last.TranslatePoint(new Point(0, last.Bounds.Height), f.List)!.Value.Y;
+            Assert.True(bottom <= f.List.Bounds.Height - 8,
+                $"Last card bottom {bottom}, list {f.List.Bounds.Height}, offset {f.List.Offset}, extent {f.List.Extent}");
+        }
+    }
+
+    [AvaloniaFact]
     public async Task ShareUsesSelectedAccountAndClosesOnLock()
     {
         using var f = await DrawerFixture.CreateAsync(customizeEntries: (first, _) =>
@@ -963,7 +985,7 @@ public class DetailDrawerTests
             } while (clock.Elapsed < duration);
         }
 
-        private async Task NextFrameAsync()
+        public async Task NextFrameAsync()
         {
             await Task.Delay(15);
             Window.UpdateLayout();

@@ -80,6 +80,8 @@ public partial class LabelPicker : UserControl
     private void AttachWheelCapture()
     {
         DetachWheelCapture();
+        // macOS 由弹窗的 ScrollViewer 处理连续触控板事件，避免把微小位移放大成整行滚动。
+        if (OperatingSystem.IsMacOS()) return;
         // Popup 内容在独立视觉树里，滚轮常落到主窗口 TopLevel；在顶层隧道里截获并转给下拉。
         _wheelTopLevel = TopLevel.GetTopLevel(DropdownCard) ?? TopLevel.GetTopLevel(this);
         _wheelTopLevel?.AddHandler(

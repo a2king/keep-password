@@ -44,6 +44,9 @@ public sealed class ObjectBackupLayoutTests
 
             var includeKey = scroller.GetVisualDescendants().OfType<CheckBox>()
                 .Single(checkBox => Equals(checkBox.Content, "同时备份密钥文件"));
+            var provider = scroller.GetVisualDescendants().OfType<ComboBox>().Single();
+            provider.SelectedIndex = 1; // OSS
+            Assert.Equal(OperatingSystem.IsMacOS(), includeKey.IsChecked);
             includeKey.IsChecked = true;
             window.UpdateLayout();
             var save = window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "保存配置"));

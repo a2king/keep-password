@@ -15,6 +15,7 @@ internal sealed record ObjectStorageConnection(ObjectStorageProvider Provider, s
 
 internal sealed record ObjectBackupVersion(string Name, DateTimeOffset Created, bool HasKey)
 {
+    public BackupSummary? Summary { get; init; }
     private const string DateFormat = "yyyyMMdd'T'HHmmssfff'Z'";
 
     internal static ObjectBackupVersion New(bool hasKey)
@@ -36,7 +37,8 @@ internal sealed record ObjectBackupVersion(string Name, DateTimeOffset Created, 
     }
 
     public override string ToString() =>
-        $"{Created.ToLocalTime():yyyy-MM-dd HH:mm:ss}  ·  {(HasKey ? "数据和密钥" : "仅数据")}  ·  {Name.Split('-')[1][..8]}";
+        $"{Created.ToLocalTime():yyyy-MM-dd HH:mm:ss}  ·  {(HasKey ? "数据和密钥" : "仅数据")}  ·  {Name.Split('-')[1][..8]}" +
+        (Summary is null ? "" : $"\n{Summary}");
 }
 
 internal sealed class ObjectStorageClient(ObjectStorageConnection connection, HttpClient? http = null)
@@ -123,9 +125,27 @@ internal sealed class ObjectStorageClient(ObjectStorageConnection connection, Ht
         }
     }
 
+    public async Task<ObjectBackupVersion> DescribeAsync(ObjectBackupVersion version, CancellationToken ct)
+    {
+        if (connection.Provider != ObjectStorageProvider.Oss || version.Summary is not null) return version;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Head, Root + version.Name, [], null, timeout.Token).ConfigureAwait(false);
+            if (response.Headers.TryGetValues(BackupSummary.Header, out var values))
+                return version with { Summary = BackupSummary.Parse(values.FirstOrDefault()) };
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or OperationCanceledException)
+        {
+            // Read-only policies and older objects may not supply HEAD metadata.
+        }
+        return version;
+    }
+
     public async Task PutAsync(ObjectBackupVersion version, byte[] bytes, CancellationToken ct)
     {
-        using var response = await SendAsync(HttpMethod.Put, Root + version.Name, [], bytes, ct).ConfigureAwait(false);
+        using var response = await SendAsync(HttpMethod.Put, Root + version.Name, [], bytes, ct, version.Summary).ConfigureAwait(false);
     }
 
     public async Task<byte[]> DownloadAsync(ObjectBackupVersion version, CancellationToken ct)
@@ -135,9 +155,9 @@ internal sealed class ObjectStorageClient(ObjectStorageConnection connection, Ht
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string? key, Dictionary<string, string> parameters,
-        byte[]? bytes, CancellationToken ct)
+        byte[]? bytes, CancellationToken ct, BackupSummary? summary = null)
     {
-        using var request = BuildRequest(method, key, parameters, bytes, DateTimeOffset.UtcNow);
+        using var request = BuildRequest(method, key, parameters, bytes, DateTimeOffset.UtcNow, summary);
         var response = await (http ?? DefaultHttp).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (response.IsSuccessStatusCode)
             return response;
@@ -155,7 +175,7 @@ internal sealed class ObjectStorageClient(ObjectStorageConnection connection, Ht
     }
 
     internal HttpRequestMessage BuildRequest(HttpMethod method, string? key, Dictionary<string, string> parameters,
-        byte[]? bytes, DateTimeOffset now)
+        byte[]? bytes, DateTimeOffset now, BackupSummary? summary = null)
     {
         var pathStyle = connection.Provider switch
         {
@@ -182,7 +202,7 @@ internal sealed class ObjectStorageClient(ObjectStorageConnection connection, Ht
                 SignCos(request, path, parameters, now);
                 break;
             case ObjectStorageProvider.Oss:
-                SignV4(request, bucketPath, canonicalQuery, bytes, now, oss: true);
+                SignV4(request, bucketPath, canonicalQuery, bytes, now, oss: true, summary);
                 break;
             default:
                 SignV4(request, pathStyle ? bucketPath : path, canonicalQuery, bytes, now, oss: false);
@@ -191,7 +211,7 @@ internal sealed class ObjectStorageClient(ObjectStorageConnection connection, Ht
         return request;
     }
 
-    private void SignV4(HttpRequestMessage request, string path, string query, byte[]? bytes, DateTimeOffset now, bool oss)
+    private void SignV4(HttpRequestMessage request, string path, string query, byte[]? bytes, DateTimeOffset now, bool oss, BackupSummary? summary = null)
     {
         var algorithm = oss ? "OSS4-HMAC-SHA256" : "AWS4-HMAC-SHA256";
         var headerPrefix = oss ? "x-oss-" : "x-amz-";
@@ -203,6 +223,8 @@ internal sealed class ObjectStorageClient(ObjectStorageConnection connection, Ht
             [headerPrefix + "content-sha256"] = hash,
             [headerPrefix + "date"] = date
         };
+        if (oss && summary is not null && request.Method == HttpMethod.Put)
+            headers[BackupSummary.Header] = summary.WireValue;
         if (connection.SessionToken.Length != 0)
             headers[headerPrefix + "security-token"] = connection.SessionToken;
         foreach (var pair in headers)

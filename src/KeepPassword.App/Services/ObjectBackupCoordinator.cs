@@ -97,9 +97,10 @@ internal sealed class ObjectBackupCoordinator : IDisposable
             if (_pending is not { } pending || pending.Stamp != stamp)
             {
                 var version = ObjectBackupVersion.New(profile.Key is not null);
-                var bytes = await Task.Run(() => ObjectBackup.Create(session, version.Name, profile.Key), ct);
+                var includeSummary = OperatingSystem.IsMacOS() && profile.Connection.Provider == ObjectStorageProvider.Oss;
+                var (bytes, summary) = await Task.Run(() => ObjectBackup.CreateUpload(session, version.Name, profile.Key, includeSummary), ct);
                 ct.ThrowIfCancellationRequested();
-                pending = new PendingBackup(version, bytes, stamp);
+                pending = new PendingBackup(version with { Summary = summary }, bytes, stamp);
                 _pending = pending;
             }
             await new ObjectStorageClient(profile.Connection).PutAsync(pending.Version, pending.Bytes, ct);
@@ -142,6 +143,13 @@ internal sealed class ObjectBackupCoordinator : IDisposable
             var stamp = VaultStamp(session);
             if (stamp == (profile.SavedWriteTime, profile.SavedLength))
                 return;
+            if (OperatingSystem.IsMacOS() && profile.Connection.Provider == ObjectStorageProvider.Oss &&
+                profile.LastSuccess is null && !session.HasBackupRecords)
+            {
+                const string empty = "首次自动备份已跳过空保险库。请先恢复历史版本或添加条目。";
+                if (Status != empty) { Status = empty; Changed?.Invoke(); }
+                return;
+            }
             if (_observed != stamp)
             {
                 _observed = stamp;

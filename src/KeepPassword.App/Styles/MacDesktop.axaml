@@ -1,0 +1,82 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Loaded only by the macOS main window. -->
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Kp.Bg" Color="#F5F5F7" />
+          <SolidColorBrush x:Key="Kp.Workspace" Color="#FAFAFB" />
+          <SolidColorBrush x:Key="Kp.Rail" Color="#EDEDF0" />
+          <SolidColorBrush x:Key="Kp.Sidebar" Color="#EDEDF0" />
+          <SolidColorBrush x:Key="Kp.Glass" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Kp.Surface" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Kp.SurfaceMuted" Color="#ECECF0" />
+          <SolidColorBrush x:Key="Kp.Text" Color="#1D1D1F" />
+          <SolidColorBrush x:Key="Kp.TextMuted" Color="#626267" />
+          <SolidColorBrush x:Key="Kp.Border" Color="#21000000" />
+          <SolidColorBrush x:Key="Kp.Button.Primary" Color="#006BD6" />
+          <SolidColorBrush x:Key="Mac.Selection" Color="#006BD6" />
+          <SolidColorBrush x:Key="Mac.Hover" Color="#0E000000" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Kp.Bg" Color="#222225" />
+          <SolidColorBrush x:Key="CardBackground" Color="#2C2C2E" />
+          <SolidColorBrush x:Key="Kp.BadgeBg" Color="#454548" />
+          <SolidColorBrush x:Key="Kp.Workspace" Color="#1C1C1E" />
+          <SolidColorBrush x:Key="Kp.Rail" Color="#28282B" />
+          <SolidColorBrush x:Key="Kp.Sidebar" Color="#28282B" />
+          <SolidColorBrush x:Key="Kp.Glass" Color="#2C2C2E" />
+          <SolidColorBrush x:Key="Kp.Surface" Color="#303033" />
+          <SolidColorBrush x:Key="Kp.SurfaceMuted" Color="#37373A" />
+          <SolidColorBrush x:Key="Kp.Text" Color="#F5F5F7" />
+          <SolidColorBrush x:Key="Kp.TextMuted" Color="#B7B7BD" />
+          <SolidColorBrush x:Key="Kp.Border" Color="#28FFFFFF" />
+          <SolidColorBrush x:Key="Kp.Button.Primary" Color="#076AD0" />
+          <SolidColorBrush x:Key="Mac.Selection" Color="#076AD0" />
+          <SolidColorBrush x:Key="Mac.Hover" Color="#18FFFFFF" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+  <Style Selector="Button.nav">
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Margin" Value="9,0" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Arrow" />
+  </Style>
+  <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Mac.Hover}" />
+    <Setter Property="Foreground" Value="{DynamicResource Kp.Text}" />
+  </Style>
+  <Style Selector="Button.nav.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Mac.Selection}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.nav PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Kp.Accent}" />
+  </Style>
+  <Style Selector="Button.nav.active PathIcon">
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.ghost /template/ ContentPresenter#PART_ContentPresenter, Button.outline /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Kp.Surface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Kp.Border}" />
+    <Setter Property="Foreground" Value="{DynamicResource Kp.Text}" />
+  </Style>
+  <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.outline:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Kp.SurfaceMuted}" />
+  </Style>
+  <Style Selector="Border.kind-tile.logo">
+    <Setter Property="Background" Value="#F2F2F7" />
+  </Style>
+  <Style Selector="ComboBox#SpaceSelector /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource Kp.Surface}" />
+  </Style>
+  <Style Selector="TextBox#SearchBox:focus">
+    <Setter Property="BorderBrush" Value="{DynamicResource Kp.Accent}" />
+  </Style>
+</Styles>

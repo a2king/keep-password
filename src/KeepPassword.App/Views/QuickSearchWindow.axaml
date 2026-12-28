@@ -131,6 +131,7 @@
                      FontSize="12" TextWrapping="Wrap" IsVisible="False" />
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button x:Name="TouchIdRetry" Content="Touch ID" Classes="soft" IsVisible="False" />
           <Button x:Name="CancelAuthorizationButton" Classes="ghost" Content="取消" MinWidth="72" />
           <Button x:Name="ConfirmCopyButton" Classes="accent" MinWidth="88" />
         </StackPanel>

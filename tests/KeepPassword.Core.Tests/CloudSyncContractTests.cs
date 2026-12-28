@@ -87,7 +87,7 @@ public class CloudSyncContractTests
         session.Upsert(Entry("only-local"));
         session.Save();
         var key = session.CopyDataKey();
-        var remoteVault = session.EncryptSnapshot(key, [Entry("only-remote")], session.Spaces, session.Tags);
+        var remoteVault = session.EncryptSnapshot(key, [Entry("only-remote")], ["empty-space"], ["unused-tag"]);
         byte[]? uploaded = null;
         var handler = new Script();
         handler.On = (method, pathName) =>
@@ -111,6 +111,8 @@ public class CloudSyncContractTests
         Assert.Equal(session.EncryptionKeyId, ReadField(handler.Calls[^1].Body, "keyId"));
         Assert.Equal(["only-local", "only-remote"], VaultStore.ReadEntriesWithDataKey(uploaded!, key).Select(entry => entry.Name).OrderBy(name => name).ToArray());
         Assert.Equal(["only-local", "only-remote"], session.Entries.Select(entry => entry.Name).OrderBy(name => name).ToArray());
+        Assert.Equal(OperatingSystem.IsMacOS(), session.Spaces.Contains("empty-space"));
+        Assert.Equal(OperatingSystem.IsMacOS(), session.Tags.Contains("unused-tag"));
         CryptographicOperations.ZeroMemory(key);
     }
 

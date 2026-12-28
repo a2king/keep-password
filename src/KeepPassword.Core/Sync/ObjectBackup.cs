@@ -44,9 +44,13 @@ internal static class ObjectBackup
         }
     }
 
-    public static byte[] Create(VaultSession session, string name, BackupKeyEnvelope? key)
+    public static byte[] Create(VaultSession session, string name, BackupKeyEnvelope? key) =>
+        CreateUpload(session, name, key, false).Bytes;
+
+    public static (byte[] Bytes, BackupSummary? Summary) CreateUpload(VaultSession session, string name,
+        BackupKeyEnvelope? key, bool includeMacSummary)
     {
-        var (data, dataKey) = session.CaptureObjectBackup();
+        var (data, dataKey, count) = session.CaptureObjectBackup(includeMacSummary);
         try
         {
             if (key is not null && key.KeyId != VaultKeyFile.Id(dataKey))
@@ -56,13 +60,21 @@ internal static class ObjectBackup
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new Snapshot(Version, name, data, key, integrity));
             if (bytes.Length > MaxBytes)
                 throw new InvalidDataException("保险库备份超过大小上限。");
-            return bytes;
+            return (bytes, includeMacSummary ? new BackupSummary("Mac", VaultKeyFile.Id(dataKey), count) : null);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(dataKey);
         }
     }
+
+    // Validate the actual archive before prompting for a destination or replacing local data.
+    public static (string KeyId, int Count) Preview(string name, byte[] bytes, string passphrase, string? localKey) =>
+        Restore(name, bytes, passphrase, localKey, (data, key) =>
+        {
+            var (_, entries, _) = VaultStore.DecodeObjectBackup(data, key);
+            return (VaultKeyFile.Id(key), entries.Count(entry => !entry.IsDeleted));
+        });
 
     public static VaultSession Restore(VaultStore store, string path, string shortKey, string name,
         byte[] bytes, string passphrase, string? localKey) =>

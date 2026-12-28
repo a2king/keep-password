@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using KeepPassword.Core.Crypto;
 using KeepPassword.Core.Paths;
@@ -506,6 +507,9 @@ public sealed partial class VaultStore
         var plaintext = JsonSerializer.SerializeToUtf8Bytes(payload, PayloadOptions);
         try
         {
+            if (OperatingSystem.IsMacOS() && plaintext.Length > 16 * 1024 * 1024)
+                throw new InvalidDataException("保险库内容超过 16 MiB，未写入。请先减少附件或条目。");
+
             var version = formatVersion ?? (passwordWrap is null ? LegacyPasswordVersion : IndependentKeyVersion);
             var (nonce, ciphertext, tag) = VaultCipher.Encrypt(masterKey, plaintext, PayloadAad(account, version));
             var envelope = new EnvelopeDto
@@ -1521,6 +1525,9 @@ public sealed partial class VaultStore
 
         public List<NodeDto>? Nodes { get; set; }
 
+        public JsonNode? Attachments { get; set; }
+        public JsonNode? Passkey { get; set; }
+
         public DateTimeOffset? UpdatedAt { get; set; }
 
         public DateTimeOffset? DeletedAt { get; set; }
@@ -1553,6 +1560,8 @@ public sealed partial class VaultStore
                 ? null
                 : entry.CustomFields.Select(field => new CustomFieldDto { Name = field.Name, Value = field.Value, Sensitive = field.Sensitive }).ToList(),
             SshKeyId = entry.SshKeyId,
+            Attachments = OperatingSystem.IsMacOS() && !entry.IsDeleted ? entry.Attachments : null,
+            Passkey = OperatingSystem.IsMacOS() && !entry.IsDeleted ? entry.Passkey : null,
             Nodes = entry.Nodes.Count == 0
                 ? null
                 : entry.Nodes.Select(node => new NodeDto { Name = node.Name, Role = node.Role, Host = node.Host, Port = node.Port, Service = node.Service }).ToList(),
@@ -1617,7 +1626,7 @@ public sealed partial class VaultStore
                 Id = account.Id == Guid.Empty ? Guid.NewGuid() : account.Id,
                 Username = account.Username ?? "",
                 Password = account.Password ?? "",
-                PasswordHistory = account.PasswordHistory?.Take(10).ToList() ?? [],
+                PasswordHistory = account.ReadHistory(),
                 Note = account.Note ?? "",
                 TotpSecret = string.IsNullOrWhiteSpace(account.TotpSecret) ? null : account.TotpSecret.Trim(),
                 Auth = account.Auth == FieldKeys.AuthSshKey ? FieldKeys.AuthSshKey : "",
@@ -1636,6 +1645,8 @@ public sealed partial class VaultStore
                 Sensitive = field.Sensitive
             }).ToList() ?? [],
             SshKeyId = SshKeyId,
+            Attachments = OperatingSystem.IsMacOS() && DeletedAt is null ? Attachments : null,
+            Passkey = OperatingSystem.IsMacOS() && DeletedAt is null ? Passkey : null,
             Nodes = Nodes?.Select(node => new ClusterNode
             {
                 Name = node.Name ?? "",
@@ -1658,6 +1669,17 @@ public sealed partial class VaultStore
         public string Password { get; set; } = "";
 
         public List<PreviousPassword>? PasswordHistory { get; set; }
+
+        // Older iOS archives use "history" and include an extra per-revision id.
+        public JsonElement? History { get; set; }
+
+        public List<PreviousPassword> ReadHistory()
+        {
+            var revisions = PasswordHistory;
+            if (OperatingSystem.IsMacOS() && revisions is null && History is { ValueKind: JsonValueKind.Array } history)
+                revisions = history.Deserialize<List<PreviousPassword>>(PayloadOptions);
+            return revisions?.Take(10).ToList() ?? [];
+        }
 
         public string? Note { get; set; }
 

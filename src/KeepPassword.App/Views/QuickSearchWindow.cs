@@ -26,6 +26,8 @@ public sealed partial class QuickSearchWindow : Window
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(65) };
     private IReadOnlyList<QuickSearchIndex>? _index;
     private Func<string, Func<VaultSession, object?>, Task<object?>>? _authorize;
+    internal Func<Func<VaultSession, object?>, CancellationToken, Task<object?>>? TouchIdAuthorize { get; set; }
+    private CancellationTokenSource? _touchIdRequest;
     private CopyAction? _pendingAction;
     private bool _unlocked;
     private bool _busy;
@@ -76,6 +78,7 @@ public sealed partial class QuickSearchWindow : Window
         {
             if (AuthorizationPanel.IsVisible && _pendingAction is not null) CancelAuthorization();
         };
+        TouchIdRetry.Click += async (_, _) => await ConfirmCopyAsync(useTouchId: true);
         ConfirmCopyButton.Click += async (_, _) => await ConfirmCopyAsync();
         CancelAuthorizationButton.Click += (_, _) => CancelAuthorization();
         AddHandler(KeyDownEvent, OnSearchKey, RoutingStrategies.Tunnel);
@@ -283,6 +286,7 @@ public sealed partial class QuickSearchWindow : Window
 
     private void ResetAuthorization()
     {
+        _touchIdRequest?.Cancel();
         _pendingAction = null;
         ShortKeyBox.Text = "";
         AuthorizationPanel.IsVisible = false;
@@ -301,7 +305,9 @@ public sealed partial class QuickSearchWindow : Window
         AuthorizationTitle.Text = action?.Label ?? "解锁保险库";
         SearchContent.IsEnabled = false;
         AuthorizationPanel.IsVisible = true;
+        TouchIdRetry.IsVisible = !_unlocked && TouchIdAuthorize is not null;
         ShortKeyBox.Focus();
+        if (TouchIdRetry.IsVisible) _ = ConfirmCopyAsync(useTouchId: true);
     }
 
     private void CancelAuthorization()
@@ -393,13 +399,13 @@ public sealed partial class QuickSearchWindow : Window
         return Task.CompletedTask;
     }
 
-    private async Task ConfirmCopyAsync()
+    private async Task ConfirmCopyAsync(bool useTouchId = false)
     {
         if (_busy || _authorize is not { } authorize) return;
         var action = _pendingAction;
         var loadIndex = action is null;
         var unlocking = !_unlocked;
-        if (unlocking && string.IsNullOrEmpty(ShortKeyBox.Text))
+        if (unlocking && !useTouchId && string.IsNullOrEmpty(ShortKeyBox.Text))
         {
             ShowStatus("请输入短密钥。", error: true);
             ShortKeyBox.Focus();
@@ -407,6 +413,11 @@ public sealed partial class QuickSearchWindow : Window
         }
         if (!loadIndex && action?.ReadSecret is null) return;
 
+        var biometric = useTouchId ? TouchIdAuthorize : null;
+        if (useTouchId && (!unlocking || biometric is null || !AuthorizationPanel.IsVisible)) return;
+        using var request = biometric is null ? null : new CancellationTokenSource();
+        _touchIdRequest = request;
+        TouchIdRetry.IsEnabled = false;
         var shortKey = ShortKeyBox.Text ?? "";
         ShortKeyBox.Text = "";
         _busy = true;
@@ -415,9 +426,10 @@ public sealed partial class QuickSearchWindow : Window
         ConfirmCopyButton.IsEnabled = false;
         try
         {
-            var result = await authorize(shortKey, session => loadIndex
+            object? Read(VaultSession session) => loadIndex
                 ? QuickSearchIndex.Capture(session.Entries, includeNotes: true)
-                : action!.ReadSecret!(session));
+                : action!.ReadSecret!(session);
+            var result = biometric is null ? await authorize(shortKey, Read) : await biometric(Read, request!.Token);
             _unlocked = true;
             UnlockSearchButton.IsVisible = false;
             if (!IsVisible || (unlocking && !AuthorizationPanel.IsVisible) || _pendingAction != action) return;
@@ -431,6 +443,14 @@ public sealed partial class QuickSearchWindow : Window
             else
             {
                 await CopyAsync(result as string, action!);
+            }
+        }
+        catch (Exception ex) when (useTouchId)
+        {
+            if (IsVisible && AuthorizationPanel.IsVisible && request?.IsCancellationRequested == false)
+            {
+                ShowStatus(ex is TouchIdException error ? error.Message : "Touch ID 未完成，请使用短密钥。", error: true);
+                ShortKeyBox.Focus();
             }
         }
         catch (UnlockFailedException)
@@ -449,6 +469,8 @@ public sealed partial class QuickSearchWindow : Window
         finally
         {
             _busy = false;
+            _touchIdRequest = null;
+            TouchIdRetry.IsEnabled = true;
             ShortKeyBox.IsReadOnly = false;
             ConfirmCopyButton.IsEnabled = true;
         }

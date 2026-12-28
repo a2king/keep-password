@@ -47,17 +47,6 @@ public partial class MainWindow : Window
 
     public bool AllowClose { get; set; }
 
-    private void ApplyMacChrome()
-    {
-        if (!OperatingSystem.IsMacOS())
-        {
-            return;
-        }
-
-        MacWindowTitle.IsVisible = true;
-        VaultSidebar.Margin = new Thickness(0, 44, 0, 12);
-    }
-
     public event EventHandler? LockRequested;
 
     public event Action<VaultSession>? Unlocked;
@@ -68,7 +57,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         VaultRoot.AddHandler(PointerPressedEvent, OnOutsideDetailPressed, RoutingStrategies.Tunnel);
-        ApplyMacChrome();
+        if (OperatingSystem.IsMacOS()) ApplyMacChrome();
         Activated += (_, _) => View?.RefreshRecentOrder();
         SettingsRoot.BackupCoordinator = _objectBackup;
         _objectBackup.Changed += SettingsRoot.RefreshObjectBackup;
@@ -100,7 +89,8 @@ public partial class MainWindow : Window
         TagPicker.Toggled += name => View?.ToggleTag(name);
         TagPicker.Created += async name => await AddLabelAsync(name, isSpace: false);
         AuditRoot.VerifyBackup = CheckBackup;
-        AuditRoot.DeviceSettings = ManageDevice;
+        if (OperatingSystem.IsMacOS()) SettingsRoot.ManageTouchId = ManageDevice;
+        else AuditRoot.DeviceSettings = ManageDevice;
         AuditRoot.CheckBreach = () => OnBreach(this, new RoutedEventArgs());
         AuditRoot.Rerun = () =>
         {
@@ -203,7 +193,7 @@ public partial class MainWindow : Window
         else Classes.Add("no-motion");
     }
 
-    public void ShowUnlockScreen()
+    public void ShowUnlockScreen(bool silent = false)
     {
         _shareWindow?.Close();
         _objectBackup.Detach();
@@ -231,6 +221,11 @@ public partial class MainWindow : Window
         ObserveView(null);
         VaultRoot.DataContext = null;
         _session = null;
+        if (silent)
+        {
+            ArmTouchId(afterLock: true);
+            return;
+        }
         if (IsVisible)
         {
             Activate();
@@ -357,7 +352,11 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    internal void RefreshShortcutHints() => View?.RefreshAutofillHint();
+    internal void RefreshShortcutHints()
+    {
+        View?.RefreshAutofillHint();
+        if (OperatingSystem.IsMacOS()) RefreshMacMenuGestures();
+    }
 
     internal void RecordBrowserContact(string? browser) => SettingsRoot.RecordBrowserContact(browser);
 
@@ -1092,12 +1091,12 @@ public partial class MainWindow : Window
         ShowPage(BreachPage);
     }
 
-    private void OnUsers(object? sender, RoutedEventArgs e)
+    private void OnUsers(object? sender, RoutedEventArgs e) => ShowSettingsPage();
+
+    internal void ShowSettingsPage()
     {
-        if (_session is null || _location is null)
-        {
-            return;
-        }
+        if (_session is null || _location is null) return;
+        if (OperatingSystem.IsMacOS() && (!_session.IsUnlocked || !IsEnabled || ShortcutPreferences.Capturing)) return;
 
         if (_activePage != SettingsPage)
         {

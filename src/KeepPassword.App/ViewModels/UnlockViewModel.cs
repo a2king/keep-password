@@ -121,9 +121,12 @@ public sealed class UnlockViewModel : ViewModelBase
     }
 
     public bool ShowDeviceUnlock => ShowShortUnlock && Services.DeviceUnlock.Enabled(_path);
+    public bool ShowTouchId => OperatingSystem.IsMacOS() && ShowDeviceUnlock;
+    public bool ShowWindowsHello => OperatingSystem.IsWindows() && ShowDeviceUnlock;
+    internal bool ShouldPrompt(bool afterLock) => ShowTouchId && Services.DeviceUnlock.AutoPrompt(_path, afterLock);
     public string DeviceLabel => $"使用 {Services.DeviceUnlock.Label} 解锁";
 
-    internal async Task<bool> SubmitDeviceAsync(nint handle)
+    internal async Task<bool> SubmitDeviceAsync(nint handle, CancellationToken cancellation)
     {
         if (IsBusy || !ShowDeviceUnlock) return false;
         var vault = _path;
@@ -131,10 +134,24 @@ public sealed class UnlockViewModel : ViewModelBase
         IsBusy = true;
         try
         {
-            var session = await Task.Run(() => Services.DeviceUnlock.Open(_store, vault, handle));
+            var session = await Task.Run(() => Services.DeviceUnlock.Open(_store, vault, handle, cancellation));
             if (_path != vault || !ShowShortUnlock) { session.Dispose(); return false; }
             Session = session;
             return true;
+        }
+        catch (Exception) when (cancellation.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Services.TouchIdException ex)
+        {
+            Error = ex.Cancelled ? "" : ex.Message;
+            return false;
+        }
+        catch (Exception) when (OperatingSystem.IsMacOS())
+        {
+            Error = "授权失效或保险库已变更。请用短密钥解锁，在设置中重新启用 Touch ID。";
+            return false;
         }
         catch (Exception)
         {
@@ -586,6 +603,8 @@ public sealed class UnlockViewModel : ViewModelBase
     private void NotifyMode()
     {
         OnPropertyChanged(nameof(ShowDeviceUnlock));
+        OnPropertyChanged(nameof(ShowTouchId));
+        OnPropertyChanged(nameof(ShowWindowsHello));
         OnPropertyChanged(nameof(Hint));
         OnPropertyChanged(nameof(ShowMaster));
         OnPropertyChanged(nameof(ShowShortField));

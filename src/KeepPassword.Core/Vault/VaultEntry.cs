@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace KeepPassword.Core.Vault;
 
 public sealed class VaultEntry
@@ -29,6 +31,11 @@ public sealed class VaultEntry
     public Guid? SshKeyId { get; set; }
 
     public List<ClusterNode> Nodes { get; set; } = [];
+
+    // Opaque iOS data. Only the encrypted payload serializer may write it.
+    // Keep it out of public entry exports, clipboard data and search indexes.
+    internal JsonNode? Attachments { get; set; }
+    internal JsonNode? Passkey { get; set; }
 
     /// <summary>条目最后修改时间（UTC）。同步合并时以较新者为准。</summary>
     public DateTimeOffset UpdatedAt { get; set; }
@@ -76,6 +83,8 @@ public sealed class VaultEntry
         CustomFields.Clear();
         SshKeyId = null;
         Nodes.Clear();
+        Attachments = null;
+        Passkey = null;
     }
 
     public VaultEntry Clone() => new()
@@ -93,6 +102,8 @@ public sealed class VaultEntry
         CustomFields = CustomFields.Select(field => field.Clone()).ToList(),
         SshKeyId = SshKeyId,
         Nodes = Nodes.Select(node => node.Clone()).ToList(),
+        Attachments = Attachments,
+        Passkey = Passkey,
         UpdatedAt = UpdatedAt,
         DeletedAt = DeletedAt
     };

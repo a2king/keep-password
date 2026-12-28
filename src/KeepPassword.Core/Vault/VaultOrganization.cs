@@ -52,6 +52,8 @@ public sealed partial class VaultSession
                             break;
                         case OrganizationAction.Duplicate:
                             item.Id = Guid.NewGuid();
+                            item.Attachments = null;
+                            item.Passkey = null;
                             item.Name += " 副本";
                             item.Favorite = false;
                             foreach (var copy in item.Accounts) { copy.Id = Guid.NewGuid(); copy.PasswordHistory.Clear(); }

@@ -38,8 +38,8 @@ public partial class SettingsView
         [
             new("常规", "Theme", GeneralSettings, "外观 主题 浅色 深色 动画 开机 启动 最小化 托盘 菜单栏 general theme"),
             new("快捷键", "Generator", ShortcutSettings, "热键 搜索 自动填充 主窗口 生成器 验证码 新建 保存 Ctrl Alt Cmd Command Space shortcut hotkey"),
-            new("安全与隐私", "Lock", SecuritySettings, "短密钥 主密码 加密密钥 自动锁定 锁屏 休眠 剪贴板 锁定时搜索 快捷搜索 复制成功后 security"),
-            new("浏览器扩展", "Search", BrowserSettings, "插件 自动填充 Chrome Edge 商店 安装 browser"),
+            new("安全与隐私", "Lock", SecuritySettings, "短密钥 主密码 加密密钥 自动锁定 锁屏 休眠 剪贴板 锁定时搜索 快捷搜索 复制成功后 security" + (OperatingSystem.IsMacOS() ? " Touch ID TouchID 指纹 触控 解锁 钥匙串" : "")),
+            new("浏览器扩展", "Search", BrowserSettings, "插件 自动填充 Chrome Edge 商店 安装 browser" + (OperatingSystem.IsMacOS() ? " 连接 修复 通信" : "")),
             new("空间与标签", "Tag", LabelSettings, "分类 改名 合并 标签 空间 label tags"),
             new("云同步", "Refresh", CloudSettings, "邮箱 绑定 配对 设备 恢复 同步密钥 sync"),
             new("数据与备份", "Folder", DataSettings, "目录 存储 迁移 对象存储 还原 导入 导出 CSV S3 OSS COS backup"),
@@ -65,8 +65,18 @@ public partial class SettingsView
         TrayCloseSwitch.IsEnabled = !OperatingSystem.IsLinux();
         if (OperatingSystem.IsMacOS())
         {
-            TrayCloseLabel.Text = "关闭窗口时隐藏到菜单栏";
-            AutomationProperties.SetName(TrayCloseSwitch, "关闭窗口时隐藏到菜单栏");
+            SettingsRail.Margin = default;
+            SettingsRail.CornerRadius = default;
+            SettingsRail.BorderThickness = new Thickness(0, 0, 1, 0);
+            SettingsRail.BoxShadow = default;
+            SettingsHeading.IsVisible = false;
+            SettingsTitle.FontSize = 19;
+            SettingsSearchBox.MinHeight = 32;
+            SettingsSearchBox.Padding = new Thickness(9, 4);
+            SettingsSearchBox.CornerRadius = new CornerRadius(7);
+            SettingsNavigation.Classes.Add("mac-sidebar");
+            TrayCloseLabel.Text = "关闭窗口时移出 Dock，保留菜单栏图标";
+            AutomationProperties.SetName(TrayCloseSwitch, "关闭窗口时移出 Dock，保留菜单栏图标");
             ChromeShortcutHint.Text = "默认 ⌘⇧L";
             EdgeShortcutHint.Text = "默认 ⌘⇧L";
         }
@@ -111,6 +121,8 @@ public partial class SettingsView
             Scroller.Offset = default;
         }
 
+        if (OperatingSystem.IsMacOS() && category?.Page == BrowserSettings)
+            RefreshBrowserRegistration(false);
         _category = category;
         foreach (var item in _categories) item.Page.IsVisible = item == category;
         SettingsTitle.Text = category?.Title ?? "搜索设置";

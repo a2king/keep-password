@@ -128,6 +128,15 @@
       <Setter Property="Background" Value="{DynamicResource Kp.Surface}" />
       <Setter Property="Foreground" Value="{DynamicResource Kp.Accent}" />
     </Style>
+    <Style Selector="ListBox.mac-sidebar ListBoxItem.settingsNav">
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ListBox.mac-sidebar ListBoxItem.settingsNav:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Kp.Button.Primary}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
     <Style Selector="ScrollViewer.settingsScroller /template/ ScrollBar#PART_VerticalScrollBar">
       <Setter Property="Width" Value="7" />
       <Setter Property="MinWidth" Value="0" />
@@ -139,9 +148,9 @@
   </UserControl.Styles>
 
   <Grid ColumnDefinitions="236,*">
-    <Border Grid.Column="0" Classes="glass-rail" Margin="10,10,0,18" CornerRadius="26">
+    <Border x:Name="SettingsRail" Grid.Column="0" Classes="glass-rail" Margin="10,10,0,18" CornerRadius="26">
       <Grid RowDefinitions="Auto,Auto,*" Margin="16,22,16,16">
-        <TextBlock Text="设置" Classes="h1" FontSize="20" Margin="8,0,0,14" />
+        <TextBlock x:Name="SettingsHeading" Text="设置" Classes="h1" FontSize="20" Margin="8,0,0,14" />
         <TextBox Grid.Row="1" x:Name="SettingsSearchBox" CornerRadius="20" Watermark="搜索设置" Margin="0,0,0,12"
                  AutomationProperties.Name="搜索设置" />
         <ListBox Grid.Row="2" x:Name="SettingsNavigation" Background="Transparent" BorderThickness="0"
@@ -289,6 +298,25 @@
           </Border>
         </StackPanel>
         <StackPanel x:Name="SecuritySettings" Spacing="16" IsVisible="False">
+          <Border x:Name="TouchIdCard" Classes="section" IsVisible="False">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <PathIcon Data="{StaticResource Icon.Lock}" Width="21" Height="21" Foreground="{DynamicResource Kp.Accent}" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                  <TextBlock Text="Touch ID" Classes="h2" />
+                  <TextBlock x:Name="TouchIdStatus" Classes="muted" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="2" x:Name="TouchIdManage" Classes="soft" Click="OnManageTouchId" VerticalAlignment="Center" />
+              </Grid>
+              <Grid x:Name="TouchIdOptions" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="6">
+                <TextBlock Text="启动或重新打开窗口时自动验证" VerticalAlignment="Center" />
+                <ToggleSwitch Grid.Column="1" x:Name="TouchIdLaunch" OnContent="" OffContent="" AutomationProperties.Name="启动或重新打开窗口时自动验证" IsCheckedChanged="OnTouchIdOption" />
+                <TextBlock Grid.Row="1" Text="自动锁定后，返回应用时验证" VerticalAlignment="Center" />
+                <ToggleSwitch Grid.Row="1" Grid.Column="1" x:Name="TouchIdReturn" OnContent="" OffContent="" AutomationProperties.Name="自动锁定后，返回应用时验证" IsCheckedChanged="OnTouchIdOption" />
+              </Grid>
+              <Button Classes="link" Content="打开系统设置中的「触控 ID 与密码」 ↗" Click="OnOpenTouchIdSettings" HorizontalAlignment="Left" />
+            </StackPanel>
+          </Border>
           <Border Classes="section">
             <StackPanel>
               <TextBlock Text="密码与密钥" Classes="h2" Margin="0,0,0,6" />
@@ -357,12 +385,22 @@
         </Border>
         </StackPanel>
         <StackPanel x:Name="BrowserSettings" Spacing="16" IsVisible="False">
+          <Border x:Name="MacBrowserCard" Classes="section" IsVisible="False">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="5" VerticalAlignment="Center">
+                <TextBlock Text="浏览器连接" Classes="h2" />
+                <TextBlock x:Name="BrowserRepairHint" Classes="muted" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button x:Name="RepairBrowsers" Grid.Column="1" Content="一键修复" Click="OnRepairBrowsers" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
           <Border Classes="section">
             <StackPanel>
               <TextBlock Text="扩展管理" Classes="h2" Margin="0,0,0,6" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
               <StackPanel VerticalAlignment="Center" Spacing="4">
                 <TextBlock Text="Google Chrome" />
+                <TextBlock x:Name="ChromeRegistration" IsVisible="False" Classes="muted" TextWrapping="Wrap" />
                 <TextBlock x:Name="ChromeContact" Text="本次启动尚未检测到通信" Classes="muted" />
               </StackPanel>
               <Button Grid.Column="1" Classes="soft" Content="Chrome 扩展商店 ↗" Click="OnOpenChromeExtensionStore" />
@@ -371,6 +409,7 @@
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Classes="settingRow">
               <StackPanel VerticalAlignment="Center" Spacing="4">
                 <TextBlock Text="Microsoft Edge" />
+                <TextBlock x:Name="EdgeRegistration" IsVisible="False" Classes="muted" TextWrapping="Wrap" />
                 <TextBlock x:Name="EdgeContact" Text="本次启动尚未检测到通信" Classes="muted" />
               </StackPanel>
               <Button Grid.Column="1" Classes="soft" Content="Edge 扩展商店 ↗" Click="OnOpenEdgeExtensionStore" />

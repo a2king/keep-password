@@ -33,8 +33,11 @@ public static class MotionPreferences
         _ => true
     };
 
-    private static bool SystemAllowsAnimation() => !OperatingSystem.IsWindows()
-        || !SystemParametersInfo(0x1042, 0, out var enabled, 0) || enabled;
+    private static bool SystemAllowsAnimation()
+    {
+        if (OperatingSystem.IsMacOS()) return !Platform.Mac.MacOsMotion.ReduceMotion;
+        return !OperatingSystem.IsWindows() || !SystemParametersInfo(0x1042, 0, out var enabled, 0) || enabled;
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

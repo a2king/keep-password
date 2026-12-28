@@ -29,7 +29,7 @@ public sealed class AuditView : FindingsView
         }
         Tool("验证加密备份", VerifyBackup);
         Tool("公开泄露检查", CheckBreach);
-        if (Services.DeviceUnlock.Supported)
+        if (!OperatingSystem.IsMacOS() && Services.DeviceUnlock.Supported)
             Tool((deviceEnabled ? "停用 " : "启用 ") + Services.DeviceUnlock.Label, DeviceSettings);
         AddBlock(tools);
         AddNotice("选择导出的 .kpvault 备份，检查当前密钥能否解密并对比条目时间。检查不会写入保险库。请另行保管加密密钥文件。");
