@@ -33,12 +33,17 @@ public sealed partial class VaultSession
         }
     }
 
-    internal (byte[] Data, byte[] Key) CaptureObjectBackup()
+    internal bool HasBackupRecords
+    {
+        get { lock (_gate) { EnsureUnlocked(); return _entries.Count != 0; } }
+    }
+
+    internal (byte[] Data, byte[] Key, int Count) CaptureObjectBackup(bool countEntries)
     {
         lock (_gate)
         {
             EnsureUnlocked();
-            return (VaultStore.ExportEncryptedBackupBytes(_path), CopyDataKey());
+            return (VaultStore.ExportEncryptedBackupBytes(_path), CopyDataKey(), countEntries ? AliveEntries(_entries).Count() : 0);
         }
     }
 

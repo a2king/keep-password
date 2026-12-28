@@ -233,8 +233,14 @@ public class QuickSearchWindowTests
             Assert.InRange(window.ClientSize.Height, 62, 66);
             var search = window.FindControl<TextBox>("SearchBox")!;
             search.Text = "网站";
-            await WaitForAsync(() => results.ItemCount == 2);
-            window.UpdateLayout();
+            // The search task publishes the rows before the virtualized list has
+            // applied the second row's item template on the UI thread.
+            await WaitForAsync(() =>
+            {
+                window.UpdateLayout();
+                return results.ItemCount == 2 && results.ContainerFromIndex(1) is ListBoxItem row &&
+                    row.GetVisualDescendants().OfType<Button>().Any(b => Equals(b.Content, "密码"));
+            });
             Assert.False(authorization.IsVisible);
 
             var password = CopyButton(results, "密码", rowIndex: 1);

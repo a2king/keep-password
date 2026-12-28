@@ -323,9 +323,37 @@ public class AutofillAndPathTests
     }
 
     [Fact]
+    public void MacLockedIndexOnlyMatchesMetadataAndRejectsStaleFiles()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+        var path = TestVault.NewPath();
+        using var session = TestVault.CreateLocalUnlocked(path);
+        session.Upsert(new VaultEntry
+        {
+            Name = "Sample", Url = "https://example.org/login?secret=queryvalue",
+            Accounts = [new VaultAccount { Username = "demo-user", Password = "private-password", Note = "private-note" }]
+        });
+        session.Save();
+        session.Lock();
+        var request = Request("https://example.org/login");
+        var candidate = Assert.Single(AutofillIndexStore.Match(path, request, out var available));
+        Assert.True(available);
+        Assert.Equal("demo-user", candidate.Username);
+        Assert.Equal("locked", AutofillCoordinator.FillCandidate(null, request).Type);
+        var index = path + ".autofill-index";
+        var bytes = File.ReadAllBytes(index);
+        Assert.DoesNotContain("demo-user", System.Text.Encoding.UTF8.GetString(bytes));
+        var json = System.Text.Encoding.UTF8.GetString(MacAutofillIndex.Read(path, bytes));
+        foreach (var secret in new[] { "private-password", "private-note", "queryvalue" })
+            Assert.DoesNotContain(secret, json);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+        Assert.False(AutofillIndexStore.TryRead(path, out _));
+    }
+
+    [Fact]
     public void AutofillIndexReflectsDeletedAccountsAndHandlesCorruption()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) return;
         var path = TestVault.NewPath();
         using var session = TestVault.CreateUnlocked(path);
         var entry = new VaultEntry

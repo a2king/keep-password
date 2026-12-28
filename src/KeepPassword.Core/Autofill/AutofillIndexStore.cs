@@ -8,7 +8,7 @@ namespace KeepPassword.Core.Autofill;
 
 /// <summary>
 /// Stores only browser autofill metadata so a locked desktop session can still
-/// show candidates. Windows DPAPI keeps the index tied to the current user;
+/// show candidates. Windows uses DPAPI and macOS uses a separate local key;
 /// passwords and other secret fields never enter this file.
 /// </summary>
 public static class AutofillIndexStore
@@ -26,7 +26,7 @@ public static class AutofillIndexStore
     {
         ArgumentNullException.ThrowIfNull(vaultPath);
         ArgumentNullException.ThrowIfNull(entries);
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
         {
             return;
         }
@@ -40,6 +40,11 @@ public static class AutofillIndexStore
         byte[]? protectedBytes = null;
         try
         {
+            if (!OperatingSystem.IsWindows())
+            {
+                MacAutofillIndex.Write(vaultPath, IndexPath(vaultPath), json);
+                return;
+            }
             protectedBytes = ProtectedData.Protect(json, Entropy, DataProtectionScope.CurrentUser);
             var path = IndexPath(vaultPath);
             var directory = Path.GetDirectoryName(path);
@@ -54,7 +59,7 @@ public static class AutofillIndexStore
             File.Move(temp, path, overwrite: true);
             FileProtection.RestrictToCurrentUser(path);
         }
-        catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or IOException or UnauthorizedAccessException or PlatformNotSupportedException)
         {
             // The index is an optional convenience cache. A vault save must not
             // fail just because the platform cannot protect the cache.
@@ -72,7 +77,7 @@ public static class AutofillIndexStore
     public static bool TryRead(string vaultPath, out IReadOnlyList<AutofillCandidate> candidates)
     {
         candidates = [];
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
         {
             return false;
         }
@@ -86,7 +91,9 @@ public static class AutofillIndexStore
         try
         {
             var stored = File.ReadAllBytes(path);
-            var json = ProtectedData.Unprotect(stored, Entropy, DataProtectionScope.CurrentUser);
+            var json = OperatingSystem.IsWindows()
+                ? ProtectedData.Unprotect(stored, Entropy, DataProtectionScope.CurrentUser)
+                : MacAutofillIndex.Read(vaultPath, stored);
             try
             {
                 var dto = JsonSerializer.Deserialize<IndexDto>(json, Options);

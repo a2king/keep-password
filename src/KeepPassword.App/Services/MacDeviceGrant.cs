@@ -52,7 +52,8 @@ internal sealed class MacDeviceGrant : IDisposable
 
     public void Remove()
     {
-        if (SecItemDelete(_query) is not (0 or -25300)) throw new InvalidOperationException();
+        var status = SecItemDelete(_query);
+        if (status != -25300) TouchIdException.Check(status);
     }
 
     public void Add(byte[] grant)
@@ -61,13 +62,21 @@ internal sealed class MacDeviceGrant : IDisposable
         Set("kSecAttrAccessControl", Own(SecAccessControlCreateWithFlags(0,
             Key("kSecAttrAccessibleWhenUnlockedThisDeviceOnly"), 1u << 3, 0)));
         Set("kSecValueData", Own(CFDataCreate(0, grant, grant.Length)));
-        if (SecItemAdd(_query, 0) != 0) throw new InvalidOperationException();
+        TouchIdException.Check(SecItemAdd(_query, 0));
     }
 
-    public byte[] Read()
+    public byte[] Read(bool enrolling = false, CancellationToken cancellation = default, string? unlockReason = null)
     {
+        using var context = new MacTouchId();
+        context.EnsureAvailable();
+        var reason = enrolling ? "启用此 Mac 上的指纹解锁" : unlockReason ?? "解锁 Keep Password 保险库";
+        context.Configure(Own(CFStringCreateWithCString(0, reason, 0x08000100)),
+            Own(CFStringCreateWithCString(0, "", 0x08000100)));
+        Set("kSecUseAuthenticationContext", context.Handle);
         Set("kSecReturnData", True);
-        if (SecItemCopyMatching(_query, out var data) != 0) throw new InvalidOperationException();
+        using var registration = cancellation.Register(context.Cancel);
+        cancellation.ThrowIfCancellationRequested();
+        TouchIdException.Check(SecItemCopyMatching(_query, out var data));
         if (CFDataGetLength(Own(data)) != 32) throw new InvalidOperationException();
         var grant = new byte[32];
         Marshal.Copy(CFDataGetBytePtr(data), grant, 0, grant.Length);

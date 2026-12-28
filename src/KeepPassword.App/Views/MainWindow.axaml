@@ -100,10 +100,10 @@
   <Panel>
   <Grid x:Name="VaultRoot" Background="{DynamicResource Kp.Workspace}" x:DataType="vm:MainViewModel" ColumnDefinitions="100,*" IsVisible="False">
     <!-- 左侧极客现代导航侧栏 -->
-    <Border Classes="glass-rail" Margin="10,10,6,10" CornerRadius="31">
+    <Border x:Name="NavigationRail" Classes="glass-rail" Margin="10,10,6,10" CornerRadius="31">
       <DockPanel x:Name="VaultSidebar" Margin="0,14,0,8">
         <StackPanel DockPanel.Dock="Top" Spacing="6">
-          <Image Source="/Assets/logo.png" Width="40" Height="40" HorizontalAlignment="Center" Margin="0,4,0,12" />
+          <Image x:Name="SidebarLogo" Source="/Assets/logo.png" Width="40" Height="40" HorizontalAlignment="Center" Margin="0,4,0,12" />
           <Button x:Name="NavItems" Classes="nav active" Click="OnNavItems" ToolTip.Tip="保险库条目">
             <StackPanel Spacing="4" HorizontalAlignment="Center">
               <PathIcon Data="{StaticResource Icon.Vault}" Width="20" Height="20" />
@@ -179,7 +179,7 @@
           <!-- 顶部：搜索 + 操作 + 空间下拉 -->
           <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,12">
             <Grid ColumnDefinitions="Auto,*">
-              <TextBlock Text="密码箱" FontSize="25" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,30,0" />
+              <TextBlock x:Name="ItemsHeading" Text="密码箱" FontSize="25" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,30,0" />
               <TextBox x:Name="SearchBox" Grid.Column="1" CornerRadius="23" Text="{Binding Search}" Watermark="搜索名称、账号或拼音，空格组合关键词" LetterSpacing="1" Padding="34,8,36,8" Background="{DynamicResource Kp.Surface}" KeyDown="OnSearchKeyDown">
                 <TextBox.Template>
                   <ControlTemplate TargetType="TextBox">
@@ -715,10 +715,6 @@
     </Grid>
   </Grid>
   <views:UnlockView x:Name="UnlockRoot" />
-  <Border Height="32" VerticalAlignment="Top" Background="Transparent" PointerPressed="OnTitleBarPressed">
-    <TextBlock x:Name="MacWindowTitle" Text="Keep Password" IsVisible="False" IsHitTestVisible="False"
-               HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
-               Foreground="{DynamicResource Kp.TextMuted}" />
-  </Border>
+  <Border x:Name="DragRegion" Height="32" VerticalAlignment="Top" Background="Transparent" PointerPressed="OnTitleBarPressed" />
   </Panel>
 </Window>

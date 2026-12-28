@@ -148,6 +148,105 @@ public sealed class ObjectBackupTests
         Assert.Equal("Incoming record", Assert.Single(reopened.Entries).Name);
     }
 
+    [Fact]
+    public void MacKeepsIosFieldsInEncryptedBackupsAndOutOfPublicExports()
+    {
+        using var source = TestVault.CreateLocalUnlocked(TestVault.NewPath());
+        var entry = new VaultEntry
+        {
+            Name = "iOS sample",
+            Accounts = [new VaultAccount { Username = "test", Password = "synthetic" }],
+            Attachments = JsonNode.Parse("""[{"name":"sample.txt","bytes":"YWJj"}]"""),
+            Passkey = JsonNode.Parse("""{"rp":"example.test","secret":"synthetic-only"}""")
+        };
+        source.Upsert(entry);
+        source.Save();
+        var name = ObjectBackupVersion.New(false).Name;
+        var key = VaultKeyFile.Read(source.VaultPath + ".kpkey");
+        using var restored = ObjectBackup.Restore(TestVault.Store(), TestVault.NewPath(), NewShortKey, name,
+            ObjectBackup.Create(source, name, null), "", key);
+        var item = Assert.Single(restored.Entries);
+        var exported = System.Text.Json.JsonSerializer.Serialize(item);
+        Assert.DoesNotContain("synthetic-only", exported);
+        Assert.DoesNotContain("sample.txt", exported);
+        Assert.Equal(OperatingSystem.IsMacOS(), JsonNode.DeepEquals(entry.Attachments, item.Attachments));
+        Assert.Equal(OperatingSystem.IsMacOS(), JsonNode.DeepEquals(entry.Passkey, item.Passkey));
+        if (!OperatingSystem.IsMacOS()) return;
+
+        var legacy = item.Clone();
+        legacy.Attachments = legacy.Passkey = null;
+        legacy.Touch(item.UpdatedAt.AddSeconds(1));
+        Assert.Single(VaultMerge.ContentConflicts([item], [legacy]));
+        var merged = Assert.Single(VaultMerge.Merge([item], [legacy]).Entries);
+        Assert.NotNull(merged.Passkey);
+        Assert.NotNull(merged.Attachments);
+        Assert.Null(Assert.Single(VaultMerge.Merge([item], [legacy],
+            choices: new Dictionary<Guid, MergeSide> { [item.Id] = MergeSide.Remote }).Entries).Passkey);
+        restored.Organize([item.Id], OrganizationAction.Duplicate);
+        var copy = restored.Entries.Single(e => e.Id != item.Id);
+        Assert.Null(copy.Passkey);
+        Assert.Null(copy.Attachments);
+        item.MarkDeleted();
+        Assert.Null(item.Passkey);
+        Assert.Null(item.Attachments);
+    }
+
+    [Fact]
+    public void MetadataDoesNotChangeArchiveAndPreviewValidatesContent()
+    {
+        using var source = TestVault.CreateLocalUnlocked(TestVault.NewPath());
+        Assert.False(source.HasBackupRecords);
+        source.Upsert(new VaultEntry { Name = "Test", Accounts = [new VaultAccount { Username = "sample", Password = "synthetic" }] });
+        source.Save();
+        Assert.True(source.HasBackupRecords);
+        var name = ObjectBackupVersion.New(true).Name;
+        var envelope = ObjectBackup.ProtectKey(source, Passphrase);
+        var upload = ObjectBackup.CreateUpload(source, name, envelope, true);
+        Assert.Equal(ObjectBackup.Create(source, name, envelope), upload.Bytes);
+        Assert.Equal($"v1:Mac:{source.EncryptionKeyId}:1", upload.Summary!.WireValue);
+        Assert.Equal((source.EncryptionKeyId, 1), ObjectBackup.Preview(name, upload.Bytes, Passphrase, null));
+        Assert.Throws<CredentialRejectedException>(() => ObjectBackup.Preview(name, upload.Bytes, "wrong", null));
+        var oldName = ObjectBackupVersion.New(false).Name;
+        var old = ObjectBackup.Create(source, oldName, null);
+        Assert.Equal((source.EncryptionKeyId, 1), ObjectBackup.Preview(oldName, old, "", VaultKeyFile.Read(source.VaultPath + ".kpkey")));
+        using var other = TestVault.CreateLocalUnlocked(TestVault.NewPath());
+        Assert.Throws<CredentialRejectedException>(() => ObjectBackup.Preview(oldName, old, "", VaultKeyFile.Read(other.VaultPath + ".kpkey")));
+    }
+
+    [Fact]
+    public async Task OssMetadataOptionalAndSignedOnlyOnUpload()
+    {
+        var connection = Connection with { Provider = ObjectStorageProvider.Oss };
+        using var http = new HttpClient(new MetadataBucket());
+        var client = new ObjectStorageClient(connection, http);
+        var version = ObjectBackupVersion.New(true);
+        var summary = new BackupSummary("Mac", "0123456789AB", 4);
+        using var request = client.BuildRequest(HttpMethod.Put, version.Name, [], [1], DateTimeOffset.UnixEpoch, summary);
+        using var legacy = client.BuildRequest(HttpMethod.Put, version.Name, [], [1], DateTimeOffset.UnixEpoch);
+        Assert.False(legacy.Headers.Contains(BackupSummary.Header));
+        Assert.Equal(summary.WireValue, request.Headers.GetValues(BackupSummary.Header).Single());
+        Assert.NotEqual(request.Headers.GetValues("Authorization").Single(), legacy.Headers.GetValues("Authorization").Single());
+        var info = await client.DescribeAsync(version, default);
+        Assert.Equal(new BackupSummary("iOS", "0123456789AB", 0), info.Summary);
+        Assert.Equal(version, await client.DescribeAsync(version, default));
+        Assert.Null(BackupSummary.Parse("v1:Mac:0123456789AB:-1"));
+        Assert.Null(BackupSummary.Parse("v1:Mac:not-a-key:5"));
+        Assert.Null(BackupSummary.Parse("v1:Unknown:0123456789AB:1"));
+    }
+
+    private sealed class MetadataBucket : HttpMessageHandler
+    {
+        private int _requests;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal(HttpMethod.Head, request.Method);
+            if (_requests++ > 0) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            var response = new HttpResponseMessage(HttpStatusCode.OK);
+            response.Headers.Add(BackupSummary.Header, "v1:iOS:0123456789AB:0");
+            return Task.FromResult(response);
+        }
+    }
+
     private sealed class MemoryBucket : HttpMessageHandler
     {
         private readonly SortedDictionary<string, byte[]> _objects = new(StringComparer.Ordinal);

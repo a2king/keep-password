@@ -47,23 +47,53 @@ public partial class MainWindow
             }
             else
             {
+                if (OperatingSystem.IsMacOS())
+                {
+                    if (!session.ShortUnlockReady)
+                    {
+                        await Dialogs.AlertAsync(this, "请先设置短密钥", "在「安全与隐私」中设置本机短密钥后，再启用 Touch ID。");
+                        return;
+                    }
+                    using var context = new MacTouchId();
+                    context.EnsureAvailable();
+                }
                 var notice = OperatingSystem.IsWindows()
                     ? "每次由应用请求 Windows Hello 验证（可能允许 PIN）。本机授权由当前用户的 DPAPI 保护。同一 Windows 账户下的其他程序也可能解密授权，请仅在可信设备上启用。"
-                    : "本机授权将存入系统钥匙串，并要求当前已登记的指纹。更改指纹后需重新启用。";
-                if (!await Dialogs.ShowAsync(this, $"启用 {label}", notice + " 更换短密钥后需停用并重新启用。", true, "验证并启用", input)
+                    : "先输入当前短密钥，再按系统提示轻触 Touch ID 传感器。此 Mac 当前用户已登记的任一指纹均可解锁。授权仅存入本机钥匙串，不会上传。更改指纹后需重新启用。";
+                if (!await Dialogs.ShowAsync(this, $"启用 {label}", notice + (OperatingSystem.IsMacOS() ? " 更换短密钥后需重新启用。" : " 更换短密钥后需停用并重新启用。"), true, "验证并启用", input)
                     || session != _session || !session.IsUnlocked || session.VaultPath != vault) return;
                 var key = input.Text ?? "";
                 input.Text = "";
                 var handle = this.TryGetPlatformHandle()?.Handle ?? 0;
                 await Task.Run(() => DeviceUnlock.Enable(session, key, handle));
             }
-            if (session == _session && session.IsUnlocked) AuditRoot.Rerun?.Invoke();
+            if (!OperatingSystem.IsMacOS() && session == _session && session.IsUnlocked) AuditRoot.Rerun?.Invoke();
+        }
+        catch (TouchIdException ex)
+        {
+            if (_session != session || !session.IsUnlocked || ex.Cancelled) return;
+            if (ex.SystemSettings)
+            {
+                if (await Dialogs.ConfirmAsync(this, "设置触控 ID", ex.Message, "打开系统设置"))
+                    SettingsRoot.OpenTouchIdSettings();
+            }
+            else await Dialogs.AlertAsync(this, "Touch ID 未完成", ex.Message);
+        }
+        catch (KeepPassword.Core.Vault.CredentialRejectedException) when (OperatingSystem.IsMacOS())
+        {
+            if (_session == session && session.IsUnlocked)
+                await Dialogs.AlertAsync(this, "短密钥不正确", "请使用这个保险库当前的本机短密钥。");
         }
         catch (Exception)
         {
             if (session == _session && session.IsUnlocked)
                 await Dialogs.AlertAsync(this, "未完成更改", "请确认短密钥正确、系统已设置身份验证，且应用有权使用设备凭据。");
         }
-        finally { input.Text = ""; _workingOnSecurity = false; }
+        finally
+        {
+            input.Text = "";
+            _workingOnSecurity = false;
+            if (OperatingSystem.IsMacOS() && session == _session && session.IsUnlocked) SettingsRoot.RefreshTouchId();
+        }
     }
 }

@@ -99,6 +99,17 @@
             <views:ProtectedTextBox x:Name="RecoverAnswer3Box" PasswordChar="•" views:PasswordReveal.IsEnabled="True" />
           </StackPanel>
 
+          <StackPanel IsVisible="{Binding ShowTouchId}" Spacing="10" Margin="0,0,0,8">
+            <Button Classes="accent" CornerRadius="10" Height="42" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    AutomationProperties.Name="使用 Touch ID 解锁" Click="OnDevice" IsEnabled="{Binding !IsBusy}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Path Stroke="White" StrokeThickness="1.45" StrokeLineCap="Round" Width="24" Height="24"
+                      Data="M3 9 C5 0 19 0 21 9 M2 14 C2 2 22 2 22 14 M4 18 C6 15 3 9 12 9 C20 9 17 16 21 18 M7 20 C10 16 6 12 12 12 C17 12 13 17 19 21 M10 22 C12 20 12 17 12 15 M14 19 L16 22" />
+                <TextBlock Text="使用 Touch ID 解锁" VerticalAlignment="Center" Foreground="White" />
+              </StackPanel>
+            </Button>
+            <TextBlock Text="或使用短密钥" Classes="muted" HorizontalAlignment="Center" />
+          </StackPanel>
           <TextBlock Text="{Binding MasterLabel}" Classes="label" IsVisible="{Binding ShowMaster}" />
           <Border x:Name="InputBox" Classes="unlock-input" IsVisible="{Binding IsQuick}">
             <Border.RenderTransform>
@@ -135,7 +146,7 @@
           <TextBlock views:Motion.RevealOnShow="True" Text="{Binding Error}" Foreground="{DynamicResource Kp.Danger}" FontSize="12.5" TextWrapping="Wrap" Margin="2,8,0,0" IsVisible="{Binding HasError}" />
 
           <Button Classes="soft" HorizontalAlignment="Stretch" Margin="0,10,0,0" Click="OnDevice"
-                  Content="{Binding DeviceLabel}" IsVisible="{Binding ShowDeviceUnlock}" IsEnabled="{Binding !IsBusy}" />
+                  Content="{Binding DeviceLabel}" IsVisible="{Binding ShowWindowsHello}" IsEnabled="{Binding !IsBusy}" />
           <WrapPanel HorizontalAlignment="Center" Margin="2,18,0,0" IsVisible="{Binding IsQuick}">
             <Button Classes="link" Content="改用主密码" Margin="0,0,18,4" Click="OnUseMaster" IsVisible="{Binding ShowUseMaster}" />
             <Button Classes="link" Content="使用加密密钥" Margin="0,0,18,4" Click="OnUseEncryptionKey" IsVisible="{Binding ShowUseEncryptionKey}" />

@@ -79,6 +79,7 @@ public partial class SettingsView : UserControl
         }
 
         _session = session;
+        RefreshTouchId();
         _vault = vault;
         _location = location;
         _pauseWatcher = pauseWatcher;
@@ -121,6 +122,8 @@ public partial class SettingsView : UserControl
         ObjectBackupConfigure.IsEnabled = coordinator is { Busy: false };
         ObjectBackupNow.IsEnabled = coordinator is { Busy: false, Profile: not null };
         var mode = profile is null ? "尚未配置。" : profile.Key is null ? "仅备份数据。" : "同时备份数据和密钥。";
+        if (OperatingSystem.IsMacOS() && profile?.Connection.Provider == ObjectStorageProvider.Oss)
+            mode = profile.Key is null ? "仅数据，恢复需对应的密钥文件。" : "数据和密钥，使用备份口令恢复。";
         var automatic = profile?.Automatic == true ? " 已开启自动备份。" : "";
         var last = profile?.LastSuccess is { } date ? $" 最近成功于 {date.ToLocalTime():yyyy-MM-dd HH:mm:ss}。" : "";
         ObjectBackupStatus.Text = $"{mode}{automatic}{last} {coordinator?.Status}".TrimEnd();
@@ -702,6 +705,17 @@ public partial class SettingsView : UserControl
             ConfirmBox.Text = "";
             if (_session != session || !session.IsUnlocked) return;
             SecurityStatus.Text = "短密钥已更新。";
+            if (OperatingSystem.IsMacOS() && DeviceUnlock.Enabled(session.VaultPath))
+            {
+                var path = session.VaultPath;
+                try
+                {
+                    await Task.Run(() => DeviceUnlock.Remove(path));
+                    SecurityStatus.Text += "请重新启用 Touch ID。";
+                }
+                catch (Exception) { SecurityStatus.Text += "旧授权已失效，请在 Touch ID 设置中停用后重新启用。"; }
+                RefreshTouchId();
+            }
             _operationWindow?.Close();
         }
         catch (Exception ex) when (ex is CredentialRejectedException or ArgumentException or InvalidOperationException)

@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace KeepPassword.Core.Vault;
 
 public enum MergeSide
@@ -75,6 +77,15 @@ public static class VaultMerge
             var cmp = choices is not null && choices.TryGetValue(incoming.Id, out var side)
                 ? (side == MergeSide.Remote ? -1 : 1)
                 : CompareRecency(existing, incoming);
+            // Match iOS when an older peer omits unsupported fields. Respect explicit
+            // conflict choices, empty attachment arrays and permanent deletions.
+            if (OperatingSystem.IsMacOS() && choices?.ContainsKey(incoming.Id) != true &&
+                !existing.IsDeleted && !incoming.IsDeleted)
+            {
+                var (winner, other) = cmp < 0 ? (incoming, existing) : (existing, incoming);
+                winner.Attachments ??= other.Attachments;
+                winner.Passkey ??= other.Passkey;
+            }
             if (cmp < 0)
             {
                 map[incoming.Id] = incoming;
@@ -143,6 +154,8 @@ public static class VaultMerge
         if (left.Name != right.Name) list.Add("名称");
         if (left.Url != right.Url) list.Add("网址");
         if (left.Note != right.Note) list.Add("备注");
+        if (!JsonNode.DeepEquals(left.Attachments, right.Attachments)) list.Add("附件");
+        if (!JsonNode.DeepEquals(left.Passkey, right.Passkey)) list.Add("通行密钥");
         if (left.Space != right.Space || !left.Tags.SequenceEqual(right.Tags)) list.Add("空间/标签");
         if (left.Favorite != right.Favorite) list.Add("收藏");
         if (left.Fields.Count != right.Fields.Count
@@ -191,6 +204,8 @@ public static class VaultMerge
             && left.Name == right.Name
             && left.Url == right.Url
             && left.Note == right.Note
+            && JsonNode.DeepEquals(left.Attachments, right.Attachments)
+            && JsonNode.DeepEquals(left.Passkey, right.Passkey)
             && left.Space == right.Space
             && left.SshKeyId == right.SshKeyId
             && left.Tags.SequenceEqual(right.Tags)

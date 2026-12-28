@@ -6,6 +6,20 @@ namespace KeepPassword.App.Platform.Mac;
 [SupportedOSPlatform("macos")]
 internal static class MacOsAppActivation
 {
+    // NSApplicationActivationPolicyAccessory keeps the status item and background
+    // services running. Restore regular policy before bringing the main window forward.
+    public static void SetDockVisible(bool visible)
+    {
+        var app = objc_msgSend(objc_getClass("NSApplication"), sel_registerName("sharedApplication"));
+        nint policy = visible ? 0 : 1;
+        if (app != 0 && objc_msgSend(app, sel_registerName("activationPolicy")) != policy)
+            SetActivationPolicy(app, sel_registerName("setActivationPolicy:"), policy);
+    }
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool SetActivationPolicy(nint receiver, nint selector, nint policy);
+
     public static void Activate()
     {
         try

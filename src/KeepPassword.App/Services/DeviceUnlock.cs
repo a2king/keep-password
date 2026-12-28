@@ -13,6 +13,31 @@ internal static class DeviceUnlock
         "KeepPassword", "DeviceUnlock", Id(vault) + ".device");
     public static bool Enabled(string vault) => Supported && File.Exists(Location(vault));
 
+    // Legacy [1] markers remain manual-only. No credential is stored here.
+    internal static bool AutoPrompt(string vault, bool afterLock)
+    {
+        try
+        {
+            if (!OperatingSystem.IsMacOS() || !Enabled(vault)) return false;
+            using var marker = File.OpenRead(Location(vault));
+            return ReadAutoPrompt(marker, afterLock);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal static bool ReadAutoPrompt(Stream marker, bool afterLock)
+    {
+        if (marker.ReadByte() != 1) return false;
+        var flags = marker.ReadByte();
+        return flags is >= 0 and <= 3 && (flags & (afterLock ? 2 : 1)) != 0;
+    }
+
+    internal static void SetAutoPrompt(string vault, bool launch, bool afterLock)
+    {
+        if (OperatingSystem.IsMacOS() && Enabled(vault))
+            VaultStore.WriteProtectedFile(Location(vault), [1, (byte)((launch ? 1 : 0) | (afterLock ? 2 : 0))]);
+    }
+
     public static void Remove(string vault)
     {
         if (OperatingSystem.IsMacOS())
@@ -43,10 +68,10 @@ internal static class DeviceUnlock
                 try
                 {
                     using var check = new MacDeviceGrant(Id(vault));
-                    var verified = check.Read();
+                    var verified = check.Read(enrolling: true);
                     try { if (!CryptographicOperations.FixedTimeEquals(grant, verified) || !session.IsUnlocked) throw new InvalidOperationException(); }
                     finally { CryptographicOperations.ZeroMemory(verified); }
-                    VaultStore.WriteProtectedFile(Location(vault), [1]);
+                    VaultStore.WriteProtectedFile(Location(vault), [1, 3]);
                 }
                 catch { Remove(vault); throw; }
             }
@@ -55,7 +80,7 @@ internal static class DeviceUnlock
         finally { CryptographicOperations.ZeroMemory(grant); }
     }
 
-    public static VaultSession Open(VaultStore store, string vault, nint handle)
+    public static VaultSession Open(VaultStore store, string vault, nint handle, CancellationToken cancellation, string? reason = null)
     {
         if (!Enabled(vault)) throw new InvalidOperationException();
         byte[] grant;
@@ -64,10 +89,14 @@ internal static class DeviceUnlock
         else if (OperatingSystem.IsMacOS())
         {
             using var keychain = new MacDeviceGrant(Id(vault));
-            grant = keychain.Read();
+            grant = keychain.Read(cancellation: cancellation, unlockReason: reason);
         }
         else throw new InvalidOperationException();
-        try { return store.OpenWithDeviceGrant(vault, grant); }
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return store.OpenWithDeviceGrant(vault, grant);
+        }
         finally { CryptographicOperations.ZeroMemory(grant); }
     }
 }

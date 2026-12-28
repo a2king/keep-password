@@ -186,6 +186,27 @@ internal sealed class ObjectBackupWindow : Window
 
         foreach (var control in new Control[] { data, includeKey, passphraseForm, automatic })
             _options.Children.Add(control);
+        if (OperatingSystem.IsMacOS())
+        {
+            var modeHint = new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+            void UpdateMode()
+            {
+                modeHint.IsVisible = _provider.SelectedIndex == (int)ObjectStorageProvider.Oss;
+                modeHint.Text = (includeKey.IsChecked == true
+                    ? "数据和密钥保存在同一个备份中。恢复时只需该版本的备份口令，无需 .kpkey。"
+                    : "当前仅备份数据。要使用口令恢复，请勾选「同时备份密钥文件」并创建新备份。")
+                    + "\nOSS 元数据会记录平台、密钥编号和条目数。首次自动备份会跳过空库。";
+            }
+            _provider.SelectionChanged += (_, _) =>
+            {
+                if (profile is null && _provider.SelectedIndex == (int)ObjectStorageProvider.Oss)
+                    includeKey.IsChecked = true;
+                UpdateMode();
+            };
+            includeKey.IsCheckedChanged += (_, _) => UpdateMode();
+            UpdateMode();
+            _options.Children.Insert(_options.Children.IndexOf(automatic), modeHint);
+        }
         AddFooterButtons(test, save, CancelButton());
     }
 
@@ -194,7 +215,21 @@ internal sealed class ObjectBackupWindow : Window
         var versions = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
         var passphrase = Secret();
         var keyFileLabel = new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+        var useFile = new CheckBox { Content = "改用匹配的 .kpkey 密钥文件恢复", IsVisible = false };
         string? keyFilePath = null;
+        string? selectedKeyId = null;
+        BackupSummary? summary = null;
+        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+        void UpdateHint()
+        {
+            hint.IsVisible = versions.SelectedItem is not null;
+            hint.Text = summary is null ? "来源、密钥编号和条目数未知。旧备份仍可下载验证。" :
+                summary + (summary.Count == 0 ? " · 空库，请确认版本" : "");
+            if (versions.SelectedItem is ObjectBackupVersion { HasKey: true } && useFile.IsChecked != true)
+                hint.Text += "\n输入创建该版本时设置的独立备份口令，无需密钥文件。";
+            if (summary is not null && selectedKeyId is not null && selectedKeyId != summary.KeyId)
+                hint.Text += $"\n所选密钥 {selectedKeyId} 与版本标注不符，请核对版本。最终以文件验证为准。";
+        }
         var keyFile = new Button { Content = "选择密钥文件…", Classes = { "soft" } };
         keyFile.Click += async (_, _) =>
         {
@@ -203,8 +238,21 @@ internal sealed class ObjectBackupWindow : Window
                 var selected = await SafeStoragePickers.PickOpenFileAsync(this, "选择加密密钥文件", [EncryptionKeyDialog.KeyFileType], pauseWatcher);
                 if (selected is not null)
                 {
+                    if (OperatingSystem.IsMacOS())
+                    {
+                        keyFilePath = null;
+                        selectedKeyId = null;
+                        keyFileLabel.Text = "";
+                        UpdateHint();
+                        selectedKeyId = VaultKeyFile.IdOf(VaultKeyFile.Read(selected));
+                    }
                     keyFilePath = selected;
                     keyFileLabel.Text = System.IO.Path.GetFileName(selected);
+                    if (OperatingSystem.IsMacOS())
+                    {
+                        keyFileLabel.Text += $" · {selectedKeyId}";
+                        UpdateHint();
+                    }
                 }
             }
             catch (Exception ex) when (ObjectBackupCoordinator.IsExpected(ex))
@@ -214,6 +262,16 @@ internal sealed class ObjectBackupWindow : Window
         };
         var passphraseField = Field("备份口令", passphrase);
         var keyFileField = new StackPanel { Spacing = 4, Children = { keyFile, keyFileLabel } };
+        useFile.IsCheckedChanged += (_, _) =>
+        {
+            passphrase.Clear();
+            keyFilePath = selectedKeyId = null;
+            keyFileLabel.Text = "";
+            passphraseField.IsVisible = useFile.IsChecked != true;
+            keyFileField.IsVisible = !passphraseField.IsVisible;
+            UpdateHint();
+        };
+        if (OperatingSystem.IsMacOS()) passphraseField.IsVisible = keyFileField.IsVisible = false;
         var shortKey = Secret();
         var confirm = Secret();
         AsciiInput.SetIsEnabled(shortKey, true);
@@ -233,30 +291,61 @@ internal sealed class ObjectBackupWindow : Window
             listedConnection = null;
             versions.ItemsSource = null;
             var connection = ReadConnection();
-            var items = await new ObjectStorageClient(connection).ListAsync(ct);
+            var client = new ObjectStorageClient(connection);
+            var items = (await client.ListAsync(ct)).ToArray();
+            var macOss = OperatingSystem.IsMacOS() && connection.Provider == ObjectStorageProvider.Oss;
+            if (macOss)
+            {
+                // Bound metadata requests even for buckets with thousands of snapshots.
+                await Task.WhenAll(Enumerable.Range(0, Math.Min(12, items.Length)).Select(async i =>
+                    items[i] = await client.DescribeAsync(items[i], ct)));
+            }
             ct.ThrowIfCancellationRequested();
             listedConnection = connection;
             versions.ItemsSource = items;
-            if (items.Count == 0)
+            if (items.Length == 0)
             {
                 _status.Text = "此位置还没有可恢复的备份。";
                 return;
             }
-            versions.SelectedIndex = 0;
+            if (OperatingSystem.IsMacOS()) versions.PlaceholderText = macOss ? "请选择要恢复的备份版本" : null;
+            versions.SelectedIndex = macOss ? -1 : 0;
+            hint.IsVisible = false;
             versionForm.IsVisible = true;
-            _status.Text = $"找到 {items.Count} 个备份版本。";
+            _status.Text = $"找到 {items.Length} 个备份版本。";
             Dispatcher.UIThread.Post(() => versions.BringIntoView(), DispatcherPriority.Loaded);
         });
-        versions.SelectionChanged += (_, _) =>
+        versions.SelectionChanged += async (_, _) =>
         {
+            useFile.IsChecked = false;
+            useFile.IsVisible = OperatingSystem.IsMacOS() && listedConnection?.Provider == ObjectStorageProvider.Oss &&
+                versions.SelectedItem is ObjectBackupVersion { HasKey: true };
             passphrase.Clear();
             keyFilePath = null;
             keyFileLabel.Text = "";
             passphraseField.IsVisible = versions.SelectedItem is ObjectBackupVersion { HasKey: true };
             keyFileField.IsVisible = versions.SelectedItem is ObjectBackupVersion { HasKey: false };
+            selectedKeyId = null;
+            if (!OperatingSystem.IsMacOS() || listedConnection?.Provider != ObjectStorageProvider.Oss ||
+                versions.SelectedItem is not ObjectBackupVersion chosen) return;
+            summary = chosen.Summary;
+            UpdateHint();
+            if (versions.SelectedIndex >= 12 && summary is null)
+            {
+                try
+                {
+                    var info = await new ObjectStorageClient(listedConnection).DescribeAsync(chosen, _cancel.Token);
+                    if (!ReferenceEquals(versions.SelectedItem, chosen)) return;
+                    summary = info.Summary;
+                    UpdateHint();
+                }
+                catch (OperationCanceledException) { }
+            }
         };
         var restore = Action(existing is null ? "恢复并解锁" : "恢复到其他目录…", async ct =>
         {
+            if (OperatingSystem.IsMacOS() && versions.SelectedItem is null)
+                throw new ArgumentException("请先选择要恢复的备份版本。");
             if (versions.SelectedItem is not ObjectBackupVersion version || listedConnection != ReadConnection())
                 throw new ArgumentException("请重新列出并选择备份版本。");
             var replacing = replace.IsChecked == true && existing is not null;
@@ -264,16 +353,44 @@ internal sealed class ObjectBackupWindow : Window
             if (!replacing && (shortSecret.Length == 0 || shortSecret != confirm.Text))
                 throw new ArgumentException("请设置本机短密钥，并确认两次输入一致。");
             var backupSecret = passphrase.Text ?? "";
-            if (version.HasKey && string.IsNullOrEmpty(backupSecret))
+            var usePassword = version.HasKey && !(useFile.IsVisible && useFile.IsChecked == true);
+            if (usePassword && string.IsNullOrEmpty(backupSecret))
                 throw new ArgumentException("请输入备份口令。");
-            var localKey = version.HasKey ? null : VaultKeyFile.Read(keyFilePath ??
+            var localKey = usePassword ? null : VaultKeyFile.Read(keyFilePath ??
                 throw new ArgumentException("请选择对应的 .kpkey 文件。"));
+            byte[]? bytes = null;
+            var verified = "";
+            if (OperatingSystem.IsMacOS() && listedConnection!.Provider == ObjectStorageProvider.Oss)
+            {
+                _status.Text = "正在验证密钥和备份内容…";
+                bytes = await new ObjectStorageClient(listedConnection).DownloadAsync(version, ct);
+                try
+                {
+                    var preview = await Task.Run(() => ObjectBackup.Preview(version.Name, bytes, backupSecret, localKey), ct);
+                    ct.ThrowIfCancellationRequested();
+                    verified = $"已验证密钥 {preview.KeyId}，共 {preview.Count} 条记录。" +
+                        (preview.Count == 0 ? "这是空库备份！" : "") + "\n";
+                }
+                catch (CredentialRejectedException) when (localKey is not null)
+                {
+                    throw new CredentialRejectedException($"密钥 {VaultKeyFile.IdOf(localKey)} 无法验证该版本。请确认来源设备和备份时间，或检查备份是否损坏。");
+                }
+                if (!replacing && !await Dialogs.ConfirmAsync(this, "备份验证通过", verified + "继续恢复到新目录？", "继续"))
+                {
+                    _status.Text = "已取消恢复。";
+                    return;
+                }
+                ct.ThrowIfCancellationRequested();
+            }
             var target = path;
             if (replacing)
             {
                 if (!await Dialogs.ConfirmDangerAsync(this, "替换当前保险库",
-                    "当前保险库会先保留一份本地加密备份，再用所选版本替换数据。", "替换并恢复"))
+                    verified + "当前保险库会先保留一份本地加密备份，再用所选版本替换数据。", "替换并恢复"))
+                {
+                    if (OperatingSystem.IsMacOS()) _status.Text = "已取消恢复。";
                     return;
+                }
                 ct.ThrowIfCancellationRequested();
             }
             else if (target is null)
@@ -287,8 +404,8 @@ internal sealed class ObjectBackupWindow : Window
             if (!replacing && File.Exists(target))
                 throw new InvalidOperationException("目标位置已有保险库，请选择其他目录。");
 
-            _status.Text = "正在下载并验证所选版本…";
-            var bytes = await new ObjectStorageClient(listedConnection!).DownloadAsync(version, ct);
+            _status.Text = bytes is null ? "正在下载并验证所选版本…" : "正在恢复所选版本…";
+            bytes ??= await new ObjectStorageClient(listedConnection!).DownloadAsync(version, ct);
             ct.ThrowIfCancellationRequested();
             _committing = true;
             ObjectBackupRestoreResult restored;
@@ -317,6 +434,8 @@ internal sealed class ObjectBackupWindow : Window
             restore.Content = replacing ? "替换当前保险库…" : "恢复到其他目录…";
         };
         versionForm.Children.Add(Field("历史版本", versions));
+        if (OperatingSystem.IsMacOS()) versionForm.Children.Add(hint);
+        if (OperatingSystem.IsMacOS()) versionForm.Children.Add(useFile);
         versionForm.Children.Add(passphraseField);
         versionForm.Children.Add(keyFileField);
         versionForm.Children.Add(replace);

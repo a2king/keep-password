@@ -13,6 +13,20 @@ namespace KeepPassword.App.Views;
 public partial class UnlockView : UserControl
 {
     private bool _animating;
+    private bool _touchInProgress;
+
+    internal void PromptTouchId(bool afterLock)
+    {
+        if (OperatingSystem.IsMacOS() && IsVisible && !_animating && !_touchInProgress &&
+            View is { IsBusy: false } view && view.ShouldPrompt(afterLock) &&
+            string.IsNullOrEmpty(UnlockShortBox.Text))
+            _ = SubmitAsync(device: true);
+    }
+
+    internal void CancelTouchId()
+    {
+        if (_touchInProgress) CancelAnimation();
+    }
     private CancellationTokenSource _animation = new();
 
     public event Action<VaultSession>? Unlocked;
@@ -24,8 +38,10 @@ public partial class UnlockView : UserControl
         InitializeComponent();
         if (OperatingSystem.IsMacOS())
         {
-            // 红绿灯占左侧约 70px，品牌名放到按钮右侧，避免叠在一起。
-            BrandText.Margin = new Thickness(78, 8, 8, 0);
+            // The macOS title bar already displays the app name.
+            BrandText.IsVisible = false;
+            Grid.SetRow(Scroller, 0);
+            Grid.SetRowSpan(Scroller, 2);
         }
 
         DetachedFromVisualTree += (_, _) => CancelAnimation();
@@ -123,6 +139,14 @@ public partial class UnlockView : UserControl
 
     private async Task SubmitAsync(bool device = false)
     {
+        if (_touchInProgress) return;
+        _touchInProgress = device && OperatingSystem.IsMacOS();
+        try { await SubmitCoreAsync(device); }
+        finally { _touchInProgress = false; }
+    }
+
+    private async Task SubmitCoreAsync(bool device)
+    {
         if (View is not { IsBusy: false } view || _animating)
         {
             return;
@@ -131,7 +155,7 @@ public partial class UnlockView : UserControl
         if (device) ClearInputValues(); else CopyPasswords();
         var token = _animation.Token;
         Badge.StartSpin();
-        var ok = device ? await view.SubmitDeviceAsync(TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle ?? 0)
+        var ok = device ? await view.SubmitDeviceAsync(TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle ?? 0, token)
             : await view.SubmitAsync();
         if (token.IsCancellationRequested || View != view)
         {
